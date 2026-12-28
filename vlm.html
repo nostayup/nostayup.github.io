@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#06090c">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="从图像和坐标提示到结构化输出，交互演示 VLM 的跨图推理、结果校验和异常回退。">
   <meta property="og:title" content="VLM 跨图序列化识别 · Erlong Li">
   <meta property="og:description" content="从图像和坐标提示到结构化输出，交互演示 VLM 的跨图推理、结果校验和异常回退。">
   <meta property="og:image" content="https://nostayup.github.io/handoff.webp">
   <meta property="og:url" content="https://nostayup.github.io/vlm.html">
   <title>VLM 跨图序列化识别 · Erlong Li</title>
-  <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="site.css?v=2">
-  <script src="scene.js?v=2" defer></script>
-  <script src="pipeline.js?v=2" defer></script>
-  <script src="site.js?v=2" defer></script>
+  <link rel="icon" href="mark.svg?v=3">
+  <link rel="stylesheet" href="site.css?v=3">
+  <script src="scene.js?v=3" defer></script>
+  <script src="pipeline.js?v=3" defer></script>
+  <script src="site.js?v=3" defer></script>
 </head>
 <body class="case">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,10 +38,12 @@
 <a class="skip" href="#intro" data-en="Skip to project">跳到正文</a>
 <header class="topbar">
   <div class="wrap bar">
-    <a class="logo" href="index.html"><img src="mark.svg" width="37" height="31" alt="">Erlong Li</a>
+    <a class="logo" href="index.html"><img src="mark.svg?v=3" width="37" height="31" alt="">Erlong Li</a>
     <nav id="nav" aria-label="网站导航" data-label="Main navigation">
       <a href="index.html#projects" data-en="Portfolio">项目集</a>
-      <a href="#method" data-en="Pipeline">算法流程</a>
+      <a href="#method" data-en="Architecture">系统架构</a>
+      <a href="#walkthrough" data-en="Inference">推理动画</a>
+      <a href="#sequence" data-en="Output">输出序列</a>
       <a href="#design" data-en="Design">设计取舍</a>
       <a href="#demos" data-en="Demos">效果演示</a>
     </nav>
@@ -55,13 +57,48 @@
 
   <section id="intro" class="wrap case-title">
     <div class="eyebrow">Vision–Language Models <span>/</span> 2026 H1</div>
-    <h1 data-en="Sequential recognition across images">VLM 跨图序列化识别</h1>
-    <p data-en="How can a model continue a contour across images without copying a mistake? I designed the prompt, training pairs and inference pipeline around that question, and tested it on road boundaries.">相邻图像之间，哪些信息值得保留？在道路边界识别中，我只把交点坐标传给下一张图，让 VLM 生成后续轮廓，再由系统检查两段能否接上。</p>
+    <div class="paper-head"><h1 data-en="Sequential recognition with VLMs">VLM 跨图序列化识别</h1><a class="cta main" href="#walkthrough"><svg><use href="#play"/></svg><span data-en="Play walkthrough">播放推理动画</span></a></div>
+    <p data-en="How can a model continue a contour across images without copying a mistake? I designed the prompt, training pairs and inference pipeline around that question, and tested it on road boundaries.">一条轮廓跨过多张图，模型怎样接着画？我把邻图的识别结果压缩成少量交点，让 VLM 从当前图像生成坐标序列，再用几何约束判断哪些结果可以传给下一张图。</p>
   </section>
-  <section class="wrap" id="method" aria-label="交互式算法流程" data-label="Interactive inference walkthrough">
+  <section class="wrap" id="method" aria-label="系统架构与推理实例" data-label="Architecture and inference examples">
+    <figure class="paper-picture">
+      <div class="figure-head">
+        <h2><span class="fig-no">Fig. 01</span><span data-en="System architecture">序列化推理架构</span></h2>
+        <button data-open="architecture"><svg><use href="#expand"/></svg><span data-en="Enlarge">放大原图</span></button>
+      </div>
+      <div class="arch-board">
+        <button class="arch-image" data-open="architecture" aria-label="查看完整架构图" data-label="View full architecture">
+          <img src="architecture.svg" width="1548" height="1248" id="architecture" alt="利用高程筛选邻图，输入图像、指令与两组交点，输出两条坐标序列，再做候选判定、回写或修复。" data-alt="Elevation-based neighbors, point prompts, VLM output sequences, candidate selection, feedback and repair.">
+        </button>
+        <button class="region" data-open="adjacency" aria-label="放大邻图筛选与队列" data-label="Focus on the adjacency queue"></button>
+        <button class="region" data-open="model" aria-label="放大 VLM 输入与输出序列" data-label="Focus on VLM tokens"></button>
+        <button class="region" data-open="selection" aria-label="放大候选校验与结果选取" data-label="Focus on validation"></button>
+        <button class="region" data-open="repair" aria-label="放大二阶段修复设计" data-label="Focus on the repair design"></button>
+      </div>
+      <figcaption><span data-en="Select a colored module to inspect its inputs and outputs.">点选彩色模块可放大查看。</span><button data-open="model" data-en="Inspect VLM tokens ↗">查看 VLM 细节 ↗</button></figcaption>
+    </figure>
+    <figure class="clip-figure">
+      <div class="figure-head">
+        <h2><span class="fig-no">Fig. 02</span><span data-en="Inference in action">推理实录</span></h2>
+        <button id="watch-link"><svg><use href="#play"/></svg><span data-en="Walkthrough">逐步推演</span></button>
+      </div>
+      <div class="clip-box">
+        <video id="case-clip" aria-label="跨图推理实录" data-label="Recorded tile inference" src="junction.mp4" poster="junction.jpg" muted loop playsinline controls preload="metadata"></video>
+      </div>
+      <div class="clip-select">
+        <button data-movie="junction" aria-pressed="true" data-en="Across tiles">跨图衔接</button>
+        <button data-movie="ramp" aria-pressed="false" data-en="Overlapping levels">立交分层</button>
+      </div>
+      <figcaption class="clip-essay">
+        <div id="clip-caption" aria-live="polite"><h3></h3><p></p></div>
+        <a id="detail-link" href="#sequence"><span data-en="Explore the output sequence">拆解输出序列</span><span aria-hidden="true">→</span></a>
+      </figcaption>
+    </figure>
+  </section>
+  <section class="wrap" id="walkthrough" aria-label="交互式算法流程" data-label="Interactive inference walkthrough">
     <div class="player" id="player">
       <div class="player-top">
-        <h2><svg><use href="#layers"/></svg><span data-en="Inference walkthrough">推理流程示意</span></h2>
+        <h2><svg><use href="#layers"/></svg><span data-en="Inference and retry">单图推理与回退</span></h2>
         <div class="fork">
           <button data-branch="0" aria-pressed="true" data-en="Matched">正常衔接</button>
           <button data-branch="1" aria-pressed="false" data-en="Mismatch">提示失配</button>
@@ -90,13 +127,32 @@
       </div>
     </div>
   </section>
+  <section class="wrap section sequence" id="sequence">
+    <div class="section-heading"><h2 data-en="From coordinates to a closed contour">从坐标序列到闭合轮廓</h2><span class="en-tag">Structured output</span></div>
+    <p class="sequence-intro" data-en="I represent a region as an ordered chain of segments. Each segment stores an id, a type, a sequence of coordinates in geometry and the next segment’s id. Follow next_id to trace the loop and check each join.">我把一个面拆成多段边界。每段用 id 标识，用 type 区分类别，geometry 保存有序坐标，next_id 指向下一段。沿着指针依次连接，就能检查端点是否重合、轮廓能否闭合。</p>
+    <div class="sequence-view">
+      <figure class="contour">
+        <div class="seq-label"><span class="smallcap" data-en="Illustrative geometry">坐标示例</span><span id="seq-name"></span></div>
+        <svg viewBox="0 0 340 168" id="outline" role="img" aria-label="四段折线组成一个闭合轮廓，当前段用蓝色标出" data-label="Four linked segments, with the current segment in blue">
+          <defs><pattern id="dots" x="0" y="0" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r=".78" fill="#d1ddee"/></pattern></defs>
+          <rect x="0" y="0" width="340" height="168" fill="url(#dots)"/>
+          <g id="segments"></g>
+        </svg>
+      </figure>
+      <div class="schema">
+        <div id="order" aria-label="选择边界段" data-label="Select a segment" role="group"></div>
+        <pre id="code-example" aria-live="polite"></pre>
+        <button id="next-segment"></button>
+      </div>
+    </div>
+  </section>
   <section class="wrap section decisions" id="design">
     <div class="section-heading"><h2 data-en="Design decisions">设计取舍</h2><span class="en-tag">Design Decisions</span></div>
     <div class="method-layout">
       <div class="steps">
         <div class="step" id="prompt">
           <h3><button aria-expanded="true" aria-controls="explain-0" data-step="0"><svg><use href="#node"/></svg><span data-en="Why pass points instead of lines?">为什么只传交点，不传整条线？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-0" hidden><p data-en="A full line would carry uncertain detail from the edge of another image. I keep only the points where an accepted contour meets the new tile. They anchor the start, while the image determines the rest of the curve.">整条线会把邻图边缘的不确定性也传过来。我只取已采纳轮廓与当前图块边界的交点。交点给出起点，转弯位置和后续形状仍由当前图像决定。</p></div>
+          <div class="explain" id="explain-0" hidden><p data-en="I intersect accepted contours with the current tile boundary, transform the points into local coordinates and round and deduplicate them in order. The VLM sees one combined intensity and height image. The points anchor the seams, leaving the rest to the image.">邻图边缘的预测常受遮挡影响。我截取已采纳轮廓与当前图块边界的交点，转到当前图坐标系，取整后按原顺序去重。VLM 每次只看一张强度与高度合成图，交点约束接缝，后续形状由图像决定。</p></div>
         </div>
         <div class="step" id="training">
           <h3><button aria-expanded="false" aria-controls="explain-1" data-step="1"><svg><use href="#tune"/></svg><span data-en="How do prompts affect the target?">怎样让模型真正使用提示？</span><svg><use href="#plus"/></svg></button></h3>
@@ -104,11 +160,11 @@
         </div>
         <div class="step" id="orientations">
           <h3><button aria-expanded="false" aria-controls="explain-2" data-step="2"><svg><use href="#rotate"/></svg><span data-en="How are four candidates ranked?">四个方向的结果怎么选？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-2" hidden><p data-en="I rotate the image and prompt together, transform predicted coordinates back, compare geometric validity, shape agreement and area, then check whether the endpoints meet the prompt.">图像和提示点一起旋转。推理后，我把四组坐标转回原图，比较候选轮廓的有效性、形状一致性和面积，再检查输出端点与输入交点是否相接。</p></div>
+          <div class="explain" id="explain-2" hidden><p data-en="I map the four predictions back, reject broken rings, self-intersections and overlapping regions, then sample each outline at equal arc lengths. Distances to the other outline in both directions determine shape agreement. Grouping and area inform selection.">图像与提示点同步旋转，四次预测再映回同一坐标系。先排除端点断开、自交或面间重叠的候选，再沿闭环等距采样，双向比较采样点到另一条边界的距离。最后结合相似分组和面积选取结果。</p></div>
         </div>
         <div class="step" id="rollback">
           <h3><button aria-expanded="false" aria-controls="explain-3" data-step="3"><svg><use href="#layers"/></svg><span data-en="What happens when a prompt fails?">提示出错时怎样限制影响？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-3" hidden><p data-en="Neighbor edits remain provisional. If a result cannot be used, the affected edits can be rolled back. When retry conditions are met, the pipeline runs the image again without coordinate prompts and keeps the result for inspection.">先把邻图裁剪作为暂存修改。若当前结果不可用，撤回对应裁剪。对满足重试条件的图块，移除坐标提示，重新做单图识别，保留结果供后续检查。</p></div>
+          <div class="explain" id="explain-3" hidden><p data-en="Neighbor crops are provisional. The system can undo just those tied to missed prompts. When a prompted result needs repair and involves the image center, all four orientations run again without point prompts. A separate batch repair stage is part of the design.">邻图裁剪先暂存。若只有部分交点无法匹配，系统可以单独撤销对应线段的裁剪。若带提示的结果需要修复且涉及图像中心，系统保留图像和指令，去掉坐标提示后再做四向推理。架构图中的二阶段批量修复属于设计分支。</p></div>
         </div>
       </div>
       <figure class="visual" id="visual">

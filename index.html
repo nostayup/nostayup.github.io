@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#06090c">
+  <meta name="theme-color" content="#ffffff">
   <meta name="description" content="Erlong Li 的个人作品集。视觉语言模型、序列化识别、模型训练与推理系统设计。">
   <meta property="og:title" content="Erlong Li · 多模态算法与推理系统">
   <meta property="og:description" content="Erlong Li 的个人作品集。视觉语言模型、序列化识别、模型训练与推理系统设计。">
-  <meta property="og:image" content="https://nostayup.github.io/hero.webp?v=2">
+  <meta property="og:image" content="https://nostayup.github.io/hero.webp?v=3">
   <meta property="og:url" content="https://nostayup.github.io/">
   <title>Erlong Li · 多模态算法与推理系统</title>
-  <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="site.css?v=2">
-  <script src="projects.js?v=2" defer></script>
-  <script src="field.js?v=2" defer></script>
-  <script src="site.js?v=2" defer></script>
+  <link rel="icon" href="mark.svg?v=3">
+  <link rel="stylesheet" href="site.css?v=3">
+  <script src="projects.js?v=3" defer></script>
+  <script src="field.js?v=3" defer></script>
+  <script src="site.js?v=3" defer></script>
 </head>
 <body class="portfolio">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -38,7 +38,7 @@
 <a class="skip" href="#overview" data-en="Skip to project">跳到正文</a>
 <header class="topbar">
   <div class="wrap bar">
-    <a class="logo" href="#overview"><img src="mark.svg" width="37" height="31" alt="">Erlong Li</a>
+    <a class="logo" href="#overview"><img src="mark.svg?v=3" width="37" height="31" alt="">Erlong Li</a>
     <nav id="nav" aria-label="网站导航" data-label="Main navigation">
       <a href="#overview" data-en="Home">首页</a>
       <a href="#projects" data-en="Projects">精选项目</a>
@@ -59,14 +59,14 @@
         <div class="eyebrow">Multimodal AI Engineer</div>
         <h1 id="title">Erlong Li<span>.</span></h1>
         <h2 data-en="Vision-language models &amp; inference systems">视觉语言模型与推理系统</h2>
-        <p class="summary" data-en="I design prompts and training examples for VLMs that turn images into structured sequences. I build inference systems that check predictions and recover from errors.">我专注于 VLM 序列化识别，设计多模态提示与训练样本，搭建支持结果校验和异常回退的推理系统。</p>
+        <p class="summary" data-en="I design prompts and training examples for VLMs that turn images into structured sequences. I build inference systems that check predictions and recover from errors.">我专注于 VLM 序列化识别，设计多模态提示和训练样本，搭建能校验结果、处理异常的推理系统。</p>
         <div class="actions">
           <a href="#projects" class="cta main"><svg><use href="#squares"/></svg><span data-en="View projects">浏览项目</span></a>
-          <a class="cta" id="featured-demo" href="vlm.html#method"><svg><use href="#play"/></svg><span data-en="Play walkthrough">观看算法动画</span></a>
+          <a class="cta" id="featured-demo" href="vlm.html#method"><svg><use href="#layers"/></svg><span data-en="Explore architecture">查看算法架构</span></a>
         </div>
       </div>
       <div class="sculpture">
-        <picture aria-hidden="true"><source media="(max-width:680px)" srcset="hero-mobile.webp?v=2"><img src="hero.webp?v=2" width="1680" height="1080" alt=""></picture>
+        <picture aria-hidden="true"><source media="(max-width:680px)" srcset="hero-mobile.webp?v=3"><img src="hero.webp?v=3" width="1680" height="1080" alt=""></picture>
         <canvas aria-hidden="true" id="field"></canvas>
         <button class="round" id="motion" hidden aria-label="暂停粒子动画"><svg><use href="#pause"/></svg></button>
       </div>
@@ -84,7 +84,7 @@
         <svg><use href="#lens"/></svg>
         <h3 data-en="VLM task design">VLM 任务建模</h3>
         <p data-en="I express geometry as coordinate sequences and define what the model should carry from one image to the next.">把视觉结构表示成坐标序列，设计图像、指令和坐标提示的组合方式，明确模型需要生成什么。</p>
-        <a href="vlm.html#prompt" data-en="Why pass points?">为什么只传交点？</a>
+        <a href="vlm.html#sequence" data-en="Explore output sequences">查看序列化识别示例</a>
       </article>
       <article>
         <svg><use href="#tune"/></svg>

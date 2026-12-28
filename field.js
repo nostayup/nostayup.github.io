@@ -31,37 +31,39 @@
       float z = z0*0.59 - y0*0.81;
       float x = x0*0.955 + y1*0.30;
       float y = y1*0.955 - x0*0.30;
-      float density = 0.72 + 0.28*z;
-      float size = 2.06;
+      float density = 0.84 + 0.43*z;
+      float size = 2.20;
       float sheen = pow(max(0.0,cos(3.0*u - 0.8*t + 4.0*abs(v))),12.0);
       float power = density * (row + 0.47*sheen);
       float blur = 0.0;
       if (kind == 1.0) {
         // Interlaced threads near the tips of the surface.
-        size = 1.06;
-        power = (0.58 + 0.55*sheen) * density;
+        size = 1.36;
+        power = (0.92 + 0.50*sheen) * density;
       } else if (kind == 2.0) {
         // Separate scatter volume, moving with the base surface.
-        float scatter = 0.029 + row*row * (0.29 + 0.15*cos(u*2.0 - t*0.2));
+        float scatter = 0.039 + row*row * (0.29 + 0.15*cos(u*2.0 - t*0.2));
         x += scatter * sin(32.0*row + 0.2*t + v*31.7);
         y += scatter * cos(62.0*row - 0.1*t + v*81.2);
         z += scatter * cos(74.0*row + v*22.6);
         float flicker = 0.5 + 0.5*cos(u*20.0 + t*0.96 + row*31.0);
         size = 0.78 + 1.82*flicker;
-        power = (0.20 + 0.72*flicker)*density * (1.0-0.30*row);
-        if (row > 0.925) { size *= 3.3; power *= 0.26; blur=1.0; }
+        power = (0.10 + 0.56*flicker)*density * (1.0-0.30*row);
+        if (row > 0.925) { size *= 3.3; power *= 0.19; blur=1.0; }
       } else if (kind == 3.0) {
-        size = 38.0;
-        power = density*(0.068+0.060*sheen);
+        size = 35.0;
+        power = density*(0.041+0.052*sheen);
         blur = 1.0;
       }
       float depth = 4.0/(4.0-z);
       float dx = 0.025 + 0.479*x*depth;
       float dy = -0.007 - 0.537*y*depth;
-      float mixx = max(0.0,min(1.0,0.455+0.384*x+0.074*y));
-      float red = 0.118 + 0.48*max(0.0,0.43-mixx) + 0.8*max(0.0,mixx-0.8);
-      float green = 1.02 - 0.81*pow(mixx,1.37);
-      float blue = 0.73 + 0.30*mixx + 0.19*sin(3.14159*mixx);
+
+      // Optical density of each layer of a translucent blue surface.
+      float mixx = max(0.0,min(1.0,0.59-0.48*x+0.16*y-0.21*z+0.09*sin(3.14159265*abs(v))));
+      float red = 1.5-0.50*mixx;
+      float green = 0.16 + 0.75*pow(mixx,1.1);
+      float blue = 0.024 + 0.031*mixx;
       float diameter = size * depth * pixel;
       power *= min(1.0,diameter*diameter);
       power *= max(0.0,min(1.0,(1.0 - max(abs(dx),abs(dy)))*11.5));
@@ -79,7 +81,7 @@
       float d = dot(q,q);
       float strength = max(0.0,1.0-d);
       float profile = mix(min(1.0,1.35*strength),strength*strength*strength,mist);
-      gl_FragColor = 1.0 - exp(-pigment.a * profile * vec4(pigment.rgb,1.1));
+      gl_FragColor = vec4(exp(-pigment.a * profile * pigment.rgb),1.0);
     }`;
 
   function seeds() {
@@ -89,13 +91,13 @@
     const tau = Math.PI*2;
     for (let i=0; i<448; i++) {
       for (let j=0; j<=112; j++) {
-        const ink = (j%8===0 ? 1.2 : .71) * (.84+.32*rand());
+        const ink = (j%8===0 ? 1.26 : .61) * (.84+.32*rand());
         particles.push(tau*i/448, j/56-1, ink, 0);
         if (j%8===0 && i%4===0) particles.push(tau*i/448, j/56-1, ink, 3);
       }
     }
     for (let i=0;i<1500;i++) {
-      for (const v of [.70,.93,1.018]) {
+      for (const v of [.70,.93,1.015]) {
         particles.push(tau*i/1500,v,1,1,tau*i/1500,-v,1,1);
       }
     }
@@ -134,7 +136,9 @@
       scaleUniform=gl.getUniformLocation(program,'pixel');
       viewUniform=gl.getUniformLocation(program,'view');
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE_MINUS_DST_COLOR,gl.ONE);
+      gl.disable(gl.DITHER);
+      gl.clearColor(1,1,1,1);
+      gl.blendFunc(gl.ZERO,gl.SRC_COLOR);
       return true;
     }
     if(!init()) return still;

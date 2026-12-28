@@ -3,7 +3,7 @@ const one = (query, root = document) => root.querySelector(query);
 const all = (query, root = document) => Array.from(root.querySelectorAll(query));
 const menu = one('#menu'), nav = one('#nav'), links = all('#nav a[href^="#"]');
 const isCase=document.body.classList.contains('case');
-if (!isCase && ['#method','#demos','#design','#retry','#training','#prompt'].includes(location.hash)) {
+if (!isCase && ['#method','#sequence','#walkthrough','#demos','#design','#retry','#training','#prompt'].includes(location.hash)) {
   location.replace('vlm.html' + location.search + location.hash);
 }
 const sections = links.map(link => one(link.hash));
@@ -58,7 +58,7 @@ function renderProjects(){
   const list=one('#catalog'); list.replaceChildren();
   const demo=projects.find(p=>p.walkthrough);
   one('#featured-demo').hidden=!demo;
-  if(demo)one('#featured-demo').href=demo.walkthrough;
+  if(demo)one('#featured-demo').href=demo.architecture||demo.walkthrough;
   for(const project of projects){
     const card=document.createElement('article');
     card.className='project';
@@ -66,7 +66,7 @@ function renderProjects(){
     card.innerHTML='<a class="cover" tabindex="-1" aria-hidden="true"><img loading="lazy" alt=""><span class="watch"><svg><use href="#play"/></svg></span></a>'+
       '<div class="project-info"><div class="byline"><span></span><time></time></div><h3><a></a></h3><p></p><div class="tags"></div><div class="work-links"></div></div>';
     const cover=one('.cover',card);
-    cover.href=project.walkthrough||project.page;
+    cover.href=project.architecture||project.walkthrough||project.page;
     one('.watch',cover).hidden=!project.walkthrough;
     const img=one('img',card);
     img.src=project.cover;img.alt=t(...project.alt);
@@ -188,6 +188,8 @@ stage.addEventListener('wheel', event => {
 }
 function openMedia(name, rotation=0) {
   const item=media[name];
+  viewer.classList.toggle('diagram',Boolean(architectureItems[name]));
+  viewer.classList.toggle('tokens',name==='model');
   one('#viewer-title').textContent=t(...item.title);
   one('#caption').textContent=t(...item.note);
   controls.hidden = !!item.video;
@@ -207,7 +209,16 @@ function openMedia(name, rotation=0) {
     angle=rotation;
     still=new Image();
     still.alt=t(...item.note);
-    still.onload=redraw;
+    const loaded=still;
+    still.onload=()=>{
+      if(still!==loaded)return;
+      if(!item.focus){redraw();return}
+      const [cx,cy,w,h]=item.focus;
+      const unit=Math.min(stage.clientWidth/774,stage.clientHeight/624);
+      zoom=Math.max(1,Math.min(5,stage.clientWidth/(w*unit),stage.clientHeight/(h*unit)));
+      x=(374-cx)*unit*zoom;y=(405-cy)*unit*zoom;
+      redraw();
+    };
     still.src=item.image;
     stage.append(still);
     viewer.showModal();
@@ -228,6 +239,114 @@ viewer.onclose=()=>{
 };
 
 }
+const architectureItems = {
+  architecture: {
+    title:['序列化推理架构','Sequential inference architecture'],
+    note:['输入交点与输出端点用相同颜色标记。右侧回路传递已采纳的结果，底部是二阶段修复设计。','Matching colors link input points to output endpoints. The right loop passes accepted results forward. The lower branch shows the proposed second-stage repair.']
+  },
+  adjacency: {
+    focus:[411,182,397,90], title:['01　从高程到邻接关系','01　Building the queue'],
+    note:['扫描周围的八个方向，在重叠区用数字高程模型（DEM）比较路面高度。俯视图中交叉的两层道路由此分开。','Sample the digital elevation model (DEM) in overlaps with the eight surrounding positions. This separates vertically distinct surfaces that cross in a top-down view.']
+  },
+  model: {
+    title:['02　两组提示，两条序列','02　Two prompts, two sequences'],
+    note:['灰色代表图像，红色代表任务指令。两种黄色分别标记交点，绿色表示后续生成的坐标。图示强调端点对应关系，实际输出还包含线段间的连接信息。','Gray marks the image and red the instruction. Two shades of yellow trace each prompt to a contour endpoint. Green marks generated coordinates. The output also carries links between segments.']
+  },
+  selection: {
+    focus:[412,535,403,154],title:['03　候选筛选与回写','03　Selection and feedback'],
+    note:['模型置信度是候选信息之一。实际选择还要比较轮廓有效性、形状一致性与面积，并逐点检查接缝。','Model confidence accompanies the candidates. Geometry, shape agreement and area guide selection. Each prompt is also checked against the predicted endpoints.']
+  },
+  repair: {
+    focus:[411,666,400,97],title:['04　二阶段修复设计','04　Proposed second-stage repair'],
+    note:['图中保留了批量修复的设计。当前推理已支持撤回邻图裁剪，并在满足条件时去掉坐标提示重试。','This branch describes the batch repair design. Current inference supports rollback and conditional retries without point prompts.']
+  }
+};
+for(const item of Object.values(architectureItems)){
+  Object.defineProperty(item,'image',{get(){return item===architectureItems.model?t('tokens.svg','tokens-en.svg'):t('architecture.svg','architecture-en.svg')}});
+}
+Object.assign(media,architectureItems);
+const diagram=one('#architecture');
+const clip=one('#case-clip');
+const clips={
+  junction:{
+    title:['让交点决定从哪里接续','Anchoring the next contour'],
+    text:['留意黄色窗口经过路口时的两条绿线。每移动一次，系统都从已采纳的轮廓提取交点。模型接收交点坐标，再根据当前图像预测边界如何转弯。','Watch the green lines as the yellow window moves through the junction. Accepted contours supply the next starting points. The current image determines how the boundary turns.']
+  },
+  ramp:{
+    title:['平面相交，空间分层','Crossing in projection, separate in 3D'],
+    text:['看弯曲匝道与直行道路相交的位置。系统先比较重叠区高程，只让同一层的图块共享交点。点云隐去后，可以分别追踪两层轮廓。','Watch where the ramp crosses the through road. The system uses elevation in the overlap to pass prompts between tiles on the same level. Both contours remain visible as the point cloud fades.']
+  }
+};
+let movie='junction', part=0;
+function renderClip(){
+  one('#clip-caption h3').textContent=t(...clips[movie].title);
+  one('#clip-caption p').textContent=t(...clips[movie].text);
+  all('[data-movie]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.movie===movie)));
+  const url=media.architecture.image;
+  if(diagram.getAttribute('src')!==url)diagram.src=url;
+}
+if(isCase){
+  const motionOK=!matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let resume=motionOK, seen=false;
+  function playClip(){
+    if(seen&&!document.hidden&&!viewer.open&&resume)clip.play().catch(()=>{});
+    else if(!clip.paused){resume=true;clip.pause()}
+  }
+  clip.addEventListener('pause',()=>{if(seen&&!document.hidden&&!viewer.open)resume=false});
+  clip.addEventListener('play',()=>resume=true);
+  document.addEventListener('visibilitychange',playClip);
+  new IntersectionObserver(([entry])=>{seen=entry.isIntersecting;playClip()},{threshold:0}).observe(clip);
+  new MutationObserver(playClip).observe(viewer,{attributes:true,attributeFilter:['open']});
+  all('[data-movie]').forEach(button=>button.onclick=()=>{
+    if(button.dataset.movie===movie){clip.currentTime=0;clip.play().catch(()=>{});return}
+    movie=button.dataset.movie;
+    clip.poster=media[movie].poster;clip.src=media[movie].video;
+    renderClip();clip.play().catch(()=>{});
+  });
+  one('#watch-link').onclick=()=>{
+    if(location.hash==='#walkthrough'){
+      one('#walkthrough').scrollIntoView();one('#replay').click();
+    }else location.hash='walkthrough';
+  };
+}
+
+// A small synthetic polygon illustrates how segment links work.
+const exampleBoundary = [
+  {id:0,type:1,geometry:[[32,84],[100,42],[196,34],[308,66]],next_id:2},
+  {id:2,type:2,geometry:[[308,66],[308,132]],next_id:1},
+  {id:1,type:1,geometry:[[308,132],[196,104],[120,110],[32,148]],next_id:3},
+  {id:3,type:2,geometry:[[32,148],[32,84]],next_id:0}
+];
+const coords=points=>points.map(p=>p.join(',')).join(' ');
+const pickSegment=i=>{part=i;renderSequence()};
+if(isCase){
+  const chain=one('#order');
+  exampleBoundary.forEach((seg,i)=>{
+    const b=document.createElement('button');
+    b.textContent='id '+seg.id;
+    b.onclick=()=>pickSegment(i);
+    chain.append(b);
+    chain.insertAdjacentHTML('beforeend','<span aria-hidden="true">'+(i===3?'↩':'→')+'</span>');
+  });
+}
+function renderSequence(){
+  const seg=exampleBoundary[part];
+  const next=exampleBoundary.findIndex(item=>item.id===seg.next_id);
+  all('#order button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===part)));
+  one('#seq-name').textContent=t('当前段','Segment')+'  '+seg.id+'  →  '+seg.next_id;
+  const outline=exampleBoundary.flatMap(b=>b.geometry);
+  const dots=seg.geometry.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="4.6" fill="'+(i===0?'#ffbc42':'white')+'" stroke="#1855ed" stroke-width="2.4"/>').join('');
+  const names=[[0,167,20],[2,323,102],[1,173,130],[3,17,119]].map(([id,x,y])=>'<text x="'+x+'" y="'+y+'" fill="'+(seg.id===id?'#1855ed':'#495d79')+'" font-size="12" font-weight="600" text-anchor="middle">'+id+'</text>').join('');
+  one('#segments').innerHTML='<polygon fill="#e6efffaf" stroke="#96aac8" stroke-width="2" points="'+coords(outline)+'"/><polyline fill="none" stroke="#1855ed" stroke-width="4" points="'+coords(seg.geometry)+'"/>'+dots+names;
+  const lines=['{','  "id": '+seg.id+',  "type": '+seg.type+',','  "geometry": ['];
+  seg.geometry.forEach((p,i)=>{if(i%2===0)lines.push('    '+seg.geometry.slice(i,i+2).map(([a,b])=>'['+a+', '+b+']').join(', ')+(i+2<seg.geometry.length?',':''))});
+  lines.push('  ],','  "next_id": '+seg.next_id,'}');
+  one('#code-example').textContent=lines.join('\n');
+  const jump=one('#next-segment');
+  jump.textContent=next?t('沿 next_id 查看下一段','Follow next_id')+'  →  '+seg.next_id:t('闭环，回到第 0 段 ↩','Close loop at segment 0 ↩');
+  jump.onclick=()=>pickSegment(next);
+}
+
 const steps=all('[data-step]'), visual=one('#visual'), figure=one('#method-image');
 const compact=matchMedia('(max-width:720px)');
 const examples=[['handoff','overlap'],['original','shifted'],Array(4).fill('intersection'),['rollback']];
@@ -317,7 +436,7 @@ function renderLanguage() {
     if(attribute) el.setAttribute(attribute,t(zh,en));
     else el.textContent=t(zh,en);
   });
-  if(isCase){renderMethod();pipeline.localize(english);}
+  if(isCase){renderClip();renderSequence();renderMethod();pipeline.localize(english);}
   else {renderProjects();motionState();}
   markSection();
 }

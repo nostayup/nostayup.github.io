@@ -13,7 +13,7 @@
     },{
       short:['VLM 生成','Generate'],icon:'layers',code:'Generation',
       title:['把轮廓识别变成序列生成','Generate a sequence of coordinates'],
-      text:['将当前图像、任务指令和可选交点一起交给 VLM。模型逐步输出有序坐标，点列组成一条可计算、可校验的折线。','The VLM takes an image, an instruction and optional point prompts. It generates ordered coordinates that form a polyline the system can check.'],
+      text:['图像和指令后接两组坐标提示。黄色标记交点，绿色标记后续坐标。每组交点对应一条边界的端点，折线由有序坐标组成。','Two points follow the image and instruction. Each yellow point anchors a contour endpoint. Green tokens represent the coordinates generated for each contour.'],
       key:['输出结构示意','Output format'],value:['geometry: [[x₁, y₁], [x₂, y₂], …]','geometry: [[x₁, y₁], [x₂, y₂], …]']
     },{
       short:['四向校验','Validate'],icon:'rotate',code:'Validation',
@@ -113,7 +113,7 @@
     for(let i=0;i<5;i++){
       const btn=document.createElement('button');
       btn.innerHTML='<i><svg><use/></svg></i><span></span>';
-      btn.onclick=()=>seek(i*5+(i===3?0.9:3.8));
+      btn.onclick=()=>seek(i*5+(i===3?0.9:i===2?2.2:3.8));
       buttons.push(btn);track.append(btn);
     }
     function branch(b,fromStart=false) {
@@ -138,15 +138,15 @@
     });
     function visit() {
       if(location.hash==='#retry'){
-        q('#method').scrollIntoView({behavior:'instant'});branch(true);
-      }else if(location.hash==='#method' && !reduced && position>=25){seek(0,true)}
+        q('#walkthrough').scrollIntoView({behavior:'instant'});branch(true);
+      }else if(location.hash==='#walkthrough' && (!reduced||position>4)){branch(false,true)}
     }
     addEventListener('hashchange',visit);
     document.addEventListener('visibilitychange',sync);
     new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()},{threshold:0}).observe(surface);
-    Promise.all(['height','flyover','handoff','intersection'].map(async name=>{
+    Promise.all(['height','flyover','handoff','intersection','tokens','tokensEN'].map(async name=>{
       const img=new Image();
-      img.src=name+'.webp';
+      img.src=({tokens:'tokens.svg',tokensEN:'tokens-en.svg'})[name]||name+'.webp';
       try{await img.decode();assets[name]=img}catch{ /* keep labels legible if offline */ }
     })).then(()=>{preload=false;draw();sync()});
     if(reduced)position=3.9;
