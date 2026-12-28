@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="site.css?v=5">
   <script src="scene.js?v=3" defer></script>
   <script src="pipeline.js?v=3" defer></script>
-  <script src="cloud.js?v=5" defer></script>
+  <script src="cloud.js?v=6" defer></script>
   <script src="site.js?v=4" defer></script>
 </head>
 <body class="case">
@@ -121,9 +121,9 @@
             <button data-result="2" aria-pressed="false" data-en="After">新算法</button>
           </div>
           <div class="cloud-layers" role="group" aria-label="按层查看" data-label="Inspect by level" hidden>
-            <button data-layer="2" aria-pressed="true" data-en="Ground">地面</button>
+            <button data-layer="2" aria-pressed="false" data-en="Ground">地面</button>
             <button data-layer="1" aria-pressed="false" data-en="Deck">高架</button>
-            <button data-layer="0" aria-pressed="false" data-en="Both">双层</button>
+            <button data-layer="0" aria-pressed="true" data-en="Both">双层</button>
           </div>
         </div>
         <div class="cloud-reading">
@@ -138,7 +138,8 @@
           <p aria-live="polite"></p>
         </div>
         <div class="cloud-note">
-          <span data-en="Illustration · Simulated heights and contours">图像重建示意 · 高度与轮廓为模拟值</span>
+          <span data-en="Simulated 3D scene">高度与轮廓为示意</span>
+          <button id="cloud-why"><svg><use href="#repeat"/></svg><span data-en="Replay split">重看错位过程</span></button>
           <button id="cloud-original"><svg><use href="#play"/></svg><span data-en="Recording 0.5×">原始录屏 0.5×</span></button>
         </div>
       </div>
