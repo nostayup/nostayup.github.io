@@ -10,10 +10,10 @@ const copy=[
     ['让图 B 接着图 A 画','新算法把图 A 的边界与图 B 的左边框交会的位置标成黄点。把这两个点的坐标和图 B 一起给视觉语言模型（VLM），它就有了起点。','Give B a starting point','The two yellow points mark where A’s accepted contours cross the edge of B. The VLM receives those coordinates together with image B and continues the contours.'],
     ['先检查接缝，再传给下一张图','回看白箭头旁的那段路缘，两次预测接成了一条线。系统还会检查端点与轮廓形状，确认后再把结果传下去。','Check the seam before moving on','Look beside the same arrow. The two predictions form a single contour. The system checks endpoints and shape before passing the result on.']
   ],[
-    ['同一位置有两层路','先看完整点云。黄框从左下角开始，每次向右移动半幅。白点标出当前图边框上的交点，模型从这里继续画线。','Two roads at the same location','The first window starts in the lower left. Each step to the right advances half a tile. White dots mark where the model can continue a contour at the tile edge.'],
+    ['同一位置有两层路','黄框从左下角开始扫描，白点标出图框上的交点。已经识别的边界保持不动，每一窗只续画新出现的部分。','Two roads at the same location','Scanning starts in the lower left. White dots mark intersections with the window. Existing contours stay in place as each window adds only the new segments.'],
     ['窗口没动，路面换了','看桥下的纵向道路。同一个黄框先识别桥面，再识别地面。系统比较重叠区的采样高程，筛选能提供交点的同层邻图。','Same window, different surfaces','At the crossing, the same window reads the deck first, then the road beneath it. Elevation samples in the overlap identify neighbors on the same surface.'],
     ['只从同层边界接着画','俯视时，桥面和地面的边界在图内交叉。传给模型的是同层轮廓与图框的交点。沿着白点看，桥下的道路会独立向上延伸。','Continue on the same surface','The deck and ground cross in projection. Prompts come from contours on the matching surface at the tile edge. The road below continues north on its own.'],
-    ['旋转轮廓，看清上下层','从侧面看，双向高架跨过地面主路，在右侧落地。两层共用同一套序列识别方法，交叉处的边界各自连续。','Rotate the contours to see the separation','The two-way bridge passes above the ground road and touches down on the right. Both levels use the same sequence model and stay distinct at the crossing.']
+    ['旋转轮廓，看清上下层','从侧面看，双向高架跨过地面主路，沿缓坡接入右侧路网。两层共用同一套序列识别方法，交叉处的边界各自连续。','Rotate the contours to see the separation','The two-way bridge clears the road below and descends gradually to the right. Both levels use the same sequence model and stay distinct at the crossing.']
   ]
 ];
 // Recorded input windows, in playback order. A location can appear twice.
@@ -125,11 +125,11 @@ function buildModel(scene){
     }
   }
   // Build the elevated deck as one continuous two-way cross section.
-  function bridge(path){
+  function bridge(path,height){
     const edges=[[],[]],dy=-.119;
     let prev;
     path.forEach(([x,y,z],i)=>{
-      const pos=(s,h=0,l=0)=>[x+l,y+s+dy*l,Math.max(-.04,z+h)];
+      const pos=(s,h=0,l=0)=>[x+l,y+s+dy*l,Math.max(-.04,(l?height(x+480+l):z)+h)];
       const lo=pos(10.32),hi=pos(-10.32);
       edges[0].push(pos(10.32,.52));edges[1].push(pos(-10.32,.52));
       if(prev)masks.push([prev[0],prev[1],hi,lo]);
@@ -143,13 +143,13 @@ function buildModel(scene){
         if(i%23<10)grain(...pos(s*5.36,.17),white,.94,1.04,2);
         grain(...pos(s*9.82,.13),silver,1,1,2);
         grain(...pos(s*10.32,.56),white,.87,1,2);
-        const rail=1.5*smooth(z,0,5);
+        const rail=1.45*(1-smooth(x,19,32));
         if(i%8===0&&rail>0)stroke(pos(s*10.32),pos(s*10.32,rail),silver,.35,1,2);
         grain(...pos(s*10.32,rail),steel,.98,1,2);
         // Near the landing the parapet becomes a short retaining wall.
-        for(let h=0;h<(z<7?z:2.45);h+=.33)
+        for(let h=0;h<(x>=20?z:2.15);h+=.33)
           grain(...pos(s*10.31,-h),h<1?silver:concrete,.95,1,2);
-        if(z>3)grain(...pos(s*6.4,-2.4),steel,.87,.95,2);
+        if(z>3)grain(...pos(s*6.4,-2.1),steel,.87,.95,2);
       }
       if(i%103===37&&i<410)lamp(pos(-10.24),0,1,2);
       if(i===100||i===298||i===214)car(pos,i===214?-7.6:7.6,2);
@@ -436,56 +436,70 @@ function buildModel(scene){
     for(const [x,y] of [[571,312],[430,681],[426,930],[993,684],[791,936],[720,589],[693,80],[1121,678]]){
       lamp(ref(x,y,0),1,0,1);
     }
-    // The deck and the ground share only the two endpoints at the landing.
-    const height=x=>14.8*(1-smooth(x,470,512));
-    const deck=x=>world([x,355-.119*(x-326),height(x)]);
-    const high=bridge(linear(491,t=>deck(mix(326,512,t))));
-    for(const x of [344,378,412,450,499])pier(...deck(x),.118,.993,10.32);
+    // A constant grade over the full span, then a parabolic runout
+    // along the eastern approach. The tangent reaches zero at grade.
+    const height=u=>{
+      const end=674,transition=540,grade=.064;
+      const runout=end-transition;
+      return grade*(u<transition?transition-u+runout/2:Math.max(0,end-u)**2/(2*runout));
+    };
+    // At the abutment the deck passes its grade to the approach, while
+    // the north–south road beneath the span stays at its original level.
+    const terrain=(u,v)=>height(u)*smooth(u,493,512)*smooth(v,238,322)*(1-smooth(v,344,367));
+    for(let k=0;k<raw.length;k+=5)raw[k+2]+=terrain(raw[k]+480,raw[k+1]+334);
+    for(const path of ground)for(const p of path)p[2]+=terrain(p[0]+480,p[1]+334);
+    const deck=u=>world([u,355-.119*(u-326),height(u)]);
+    const high=bridge(linear(491,t=>deck(mix(326,512,t))),height);
+    for(const x of [339,378,417,456])pier(...deck(x),.118,.993,10.32);
     const edges=[...ground,...high];
-    const seen=edges.map(p=>new Uint8Array(p.length));
-    const tiles=scans.map(({x,y,deck,pins})=>{
-      // Preserve the measured prompt in plan view. At a crossing, take
-      // elevation from the referenced contour, never its XY neighbor.
-      const anchors=pins.map(([id,u,v])=>world([u,v,id>=4?height(u)+.52:.52]));
-      // Outer raster bounds are inclusive. Trace a deck window down to
-      // its landing so the outline stays registered during a manual orbit.
-      const right=Math.min(x+186,697),bottom=y+186-(y>=252?1:0);
-      const rim=(u,v)=>world([u,v,deck?height(u)+.52:.52]);
-      const border=v=>linear(deck?48:1,t=>rim(mix(x,right,t),v));
-      const box=[...border(y),...border(bottom).reverse()];
-      const runs=[];
-      edges.forEach((path,id)=>{
-        const elevated=id>=4;
-        // Resolve connected surfaces within each crop: on the bridge
-        // pass, the east approach can continue past the landing.
-        const part=path.map(([a,b],k)=>{
-          const u=a+480,v=b+334;
-          const inCrop=u>=x-.5&&u<=right&&v>=y-.5&&v<=bottom+.25;
-          const approach=u>=512&&v<=344&&(id===1||id===3);
-          const visible=deck?(elevated||approach):!elevated;
-          if(inCrop&&visible){
-            const alreadySeen=seen[id][k];
-            seen[id][k]=1;
-            return alreadySeen?3:2;
+    // Divide each contour at the seams from the recording. Each entry
+    // gives the window that first adds this interval and its end in plan.
+    // A later window can prompt at an existing edge without retracing it.
+    const stages=[
+      [[14,522,159],[10,511.7,195],[9,490.5,252],[5,472.2,345],[1]],
+      [[14,541,159],[10,539.2,252],[6,605,306],[8]],
+      [[1,511.7,394.3],[2,605,386],[3,675,345],[8]],
+      [[6,511.7,270.4],[5,491.9,344.5],[2,605,372],[3,639,344.6],[8,605,334],[6]],
+      [[4]],[[4]]
+    ];
+    // One reveal time per segment. This also makes seeking deterministic:
+    // the rendered line depends only on the playhead, not the playback history.
+    const contours=edges.map((path,id)=>{
+      const arrival=new Float32Array(path.length-1);
+      let first=0;
+      stages[id].forEach(([step,u,v],j,list)=>{
+        let last=path.length-1;
+        if(u!==undefined){
+          let best=Infinity;
+          for(let k=first+1;k<path.length;k++){
+            const d=(path[k][0]+480-u)**2+(path[k][1]+334-v)**2;
+            if(d<best){last=k;best=d}
           }
-          return seen[id][k];
-        });
-        for(let a=0;a<part.length;){
-          const state=part[a];
-          let b=a+1;
-          while(b<part.length&&part[b]===state)b++;
-          if(state){
-            const line=path.slice(a,b+(part[b]?1:0));
-            const dist=p=>Math.min(...anchors.map(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])));
-            if(state>1&&dist(line.at(-1))<dist(line[0]))line.reverse();
-            runs.push({line,elevated,active:state>1,prior:state!==2});
-          }
-          a=b;
         }
+        // Advance from the endpoint that is already on screen. At a new
+        // branch, use its input side in the source scan.
+        // Both ends of the inner curve meet the already drawn bridge.
+        const leftReady=j>0?list[j-1][0]<step:id===3;
+        const rightReady=j+1<list.length?list[j+1][0]<step:id===3;
+        const reverse=!leftReady&&(rightReady||id===0);
+        for(let k=first;k<last;k++){
+          const progress=(reverse?last-k:k-first+1)/(last-first);
+          arrival[k]=step-1+progress;
+        }
+        first=last;
       });
-      return {anchors,box,runs};
+      return {path,arrival,elevated:id>=4};
     });
-    paths.push(ground,high,tiles);
+    const tiles=scans.map(({x,y,deck,pins})=>{
+      const zAt=(u,v,isDeck)=>.52+(isDeck?height(u):terrain(u,v));
+      const anchors=pins.map(([id,u,v])=>world([u,v,zAt(u,v,id>=4)]));
+      const right=Math.min(x+186,697),bottom=y+186-(y>=252?1:0);
+      const rim=(u,v)=>world([u,v,zAt(u,v,deck)]);
+      const border=v=>linear(48,t=>rim(mix(x,right,t),v));
+      const box=[...border(y),...border(bottom).reverse()];
+      return {anchors,box};
+    });
+    paths.push(ground,high,tiles,contours);
   }
   return {data:new Float32Array(raw),color:new Uint32Array(colors),masks,paths};
 }
@@ -494,7 +508,7 @@ function buildModel(scene){
 function camera(scene,time){
   // [time, target X, target Y, target Z, yaw, elevation, horizontal span]
   const keys=scene?[
-    [0,26,-23,7,.04,.43,389],[2.25,26,-23,7,.04,.43,389],
+    [0,26,-23,7,.176,.421,398],[2.25,26,-23,7,.176,.421,398],
     // Pan during the next window's initial flash. A paused last tile
     // in each row must still show both the bottom edge and its prompts.
     [4,32,104,0,0,Math.PI/2,441],[8.58,32,104,0,0,Math.PI/2,441],
@@ -502,8 +516,8 @@ function camera(scene,time){
     [17.77,32,-82,0,0,Math.PI/2,441],[24.13,32,-82,0,0,Math.PI/2,441],
     [24.71,32,-175,0,0,Math.PI/2,441],[29,32,-175,0,0,Math.PI/2,441],
     [30,32,-36,4,0,Math.PI/2,758],[30.4,32,-36,4,0,Math.PI/2,758],
-    [31.9,32,-23,6,-.14,.53,478],[33.6,29,-17,7,-.19,.183,414],
-    [34.35,29,-17,7,-.19,.183,414],[36,30,-28,7,.125,.398,428]
+    [31.9,32,-23,6,-.14,.53,478],[33.6,25,-20,6,.19,.255,409],
+    [34.35,25,-20,6,.19,.255,409],[36,30,-28,7,.125,.398,428]
   ]:[
     [0,228,-6,1,-.18,.84,151],[1.85,228,-6,1,-.18,.84,151],
     [4,255,0,0,0,Math.PI/2,388],[14.55,255,0,0,0,Math.PI/2,388],
@@ -787,8 +801,9 @@ function renderer(canvas,scene,offline=false){
               const t=i===2?clamp((progress-.65)/.35):progress;
               const sub=p.slice(0,Math.ceil(p.length*t));
               if(!sub.length)return;
-              line(sub,blue,2.07);
-              if(time>28)line(sub,mint,2.07,smooth(time,28,30));
+              const blend=smooth(time,28,30);
+              const stroke=blend===1?mint:blend===0?blue:`rgb(${100-31*blend} ${188+59*blend} ${255-49*blend})`;
+              line(sub,stroke,2.07);
               if(t<1)pin(sub.at(-1),2.6,blue);
             });
             if(time>19.08&&time<29.3){
@@ -800,29 +815,31 @@ function renderer(canvas,scene,offline=false){
           }
         }
       }else{
-        const [ground,high,tiles]=paths;
+        const [ground,high,tiles,contours]=paths;
         const ink='#f8fcff';
         if(current){
-          const {anchors,box,runs}=tiles[index];
-          // The recording flashes a patch before exposing its prompts.
-          // Adjacent patches re-predict the shared half-width.
+          const {anchors,box}=tiles[index];
           const age=frameAt(time)-current.start;
           const end=(scans[index+1]?.start??187)-current.start;
-          const reveal=smooth(age,5,end-1);
+          const playhead=index+smooth(age,5,end-1);
           tile(box,.91);
-          for(const {line:points,elevated,active,prior} of runs){
-            const dim=underlay&&elevated;
-            if(prior)line(points,mint,1.5,dim?.25:active?.46:.88,false,!elevated&&maskDeck);
-            if(active&&reveal>0){
-              line(points.slice(0,Math.ceil(points.length*reveal)),mint,2.15,1,false,!elevated&&maskDeck);
+          // Merge adjacent visible segments before stroking. Old and new
+          // portions share a vertex and a single stroke, including at a seam.
+          for(const {path,arrival,elevated} of contours){
+            let i=0;
+            while(i<arrival.length){
+              while(i<arrival.length&&arrival[i]>playhead)i++;
+              const start=i;
+              while(i<arrival.length&&arrival[i]<=playhead)i++;
+              if(start<i)line(path.slice(start,i+1),mint,1.8,underlay&&elevated ? .42 : 1,false,!elevated&&maskDeck);
             }
           }
           if(age>=5){
             for(const p of anchors)pin(p,clamp(2.9*scale/unit,2.05,3.05),ink);
           }
         }else if(mode||time>=29){
-          if(mode!==1)ground.forEach(p=>line(p,mint,1.85,1,false,maskDeck));
-          if(mode!==2)high.forEach(p=>line(p,mint,1.85));
+          if(mode!==1)ground.forEach(p=>line(p,mint,1.8,1,false,maskDeck));
+          if(mode!==2)high.forEach(p=>line(p,mint,1.8));
           if(labels){
             if(mode===2)tag([-8,18,1],en?'Ground road':'地面道路',ink,-2.4,-2.85);
             if(mode===1)tag(high[1][303],en?'Two-way deck':'双向高架',ink,1.75,-3.4);
