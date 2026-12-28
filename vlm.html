@@ -11,11 +11,11 @@
   <meta property="og:url" content="https://nostayup.github.io/vlm.html">
   <title>VLM 跨图序列化识别 · Erlong Li</title>
   <link rel="icon" href="mark.svg?v=3">
-  <link rel="stylesheet" href="site.css?v=7">
+  <link rel="stylesheet" href="site.css?v=8">
   <script src="scene.js?v=3" defer></script>
   <script src="pipeline.js?v=3" defer></script>
-  <script src="cloud.js?v=7" defer></script>
-  <script src="site.js?v=7" defer></script>
+  <script src="cloud.js?v=8" defer></script>
+  <script src="site.js?v=8" defer></script>
 </head>
 <body class="case">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -44,7 +44,7 @@
       <a href="index.html#projects" data-en="Portfolio">项目集</a>
       <a href="#method" data-en="Architecture">系统架构</a>
       <a href="#walkthrough" data-en="Inference">推理动画</a>
-      <a href="#design" data-en="Fusion study">融合实验</a>
+      <a href="#design" data-en="Fusion study">融合与验证</a>
       <a href="#sequence" data-en="Output">输出序列</a>
       <a href="#demos" data-en="Demos">效果演示</a>
     </nav>
@@ -102,6 +102,11 @@
             </div>
             <div class="cloud-bottom">
               <span id="cloud-tip" data-en="Drag to rotate">拖动旋转</span>
+              <div id="scan-inspector" class="cloud-set" role="group" aria-label="逐图检查识别窗口" data-label="Step through inference windows" hidden>
+                <button id="scan-back" aria-label="上一识别窗口" data-label="Previous window"><svg viewBox="0 0 24 24"><path d="M14 5 7 12l7 7"/></svg></button>
+                <span id="scan-name"></span>
+                <button id="scan-forward" aria-label="下一识别窗口" data-label="Next window"><svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></svg></button>
+              </div>
               <button id="cloud-trace" aria-pressed="true"><svg><use href="#node"/></svg><span data-en="Overlays">标注</span></button>
             </div>
           </div>
@@ -178,16 +183,79 @@
     </div>
   </section>
   <section class="wrap section decisions" id="design">
-    <div class="section-heading"><h2><span data-en="When does an ">邻图也会出错，</span><span data-en="unreliable neighbor help?">融合为什么还有用？</span></h2><span class="en-tag">Fusion study</span></div>
-    <p class="study-lead" data-en="A curb hidden at the edge of B may be easier to infer near the center of A, with context on both sides. But one wrong hint can spoil a correct prediction and spread to later tiles. Fusion helps overall only if it fixes more errors than it introduces.">同一段路缘，在图 B 边缘被车挡住，在图 A 中部却能看到前后的走势。但一个错误提示也可能带偏原本正确的图 B，再传给下一张图。只有纠正的错误多于新引入的错误，融合才有净收益。</p>
+    <div class="section-heading"><h2><span data-en="Which parts of a neighbor ">邻图的预测，</span><span data-en="should the model trust?">哪些值得传给下一张图？</span></h2><span class="en-tag">Fusion study</span></div>
+    <p class="study-lead" data-en="My starting assumption is spatial. A contour near the center of a tile has context on both sides, so I expect confidence to be highest there. A contour near the edge may be cut short. Passing it on in full could steer the next prediction off course.">我的设计假设是，每张图的中心区域能看到边界前后的走势，识别置信度最高。越靠近图框，上下文越容易被截断。如果把整条预测线传下去，上一张图末端的误差就可能带偏下一张图。</p>
+    <div id="principle">
+      <div class="study-bar">
+        <h3><span class="fig-no">Fig. 03</span><span data-en="Why 50% overlap?">设计原理 · 为什么重叠 50%？</span></h3>
+      </div>
+      <div class="overlap-layout">
+        <figure class="overlap-study">
+          <div class="overlap-head">
+            <span data-en="Tile overlap">图块重叠率</span>
+            <div class="ratio-buttons" role="group" aria-label="改变两张图的重叠比例" data-label="Change tile overlap">
+              <button data-overlap="25" aria-pressed="false">25%</button>
+              <button data-overlap="50" aria-pressed="true">50%</button>
+              <button data-overlap="75" aria-pressed="false">75%</button>
+            </div>
+          </div>
+          <svg viewBox="0 0 496 318" role="img" aria-labelledby="ratio-title ratio-comment">
+            <title id="ratio-title" data-en="Confidence prior. Shading deepens toward each center. P is where A’s contour meets the left edge of B.">位置置信度示意。颜色向图像中心加深，P 为图 A 的边界与图 B 左框的交点。</title>
+            <defs>
+              <radialGradient id="confidence-a"><stop stop-color="#ff9e34" stop-opacity=".78"/><stop offset="1" stop-color="#ffbc5a" stop-opacity=".035"/></radialGradient>
+              <radialGradient id="confidence-b"><stop stop-color="#4387ff" stop-opacity=".59"/><stop offset="1" stop-color="#5b96fc" stop-opacity=".04"/></radialGradient>
+              <pattern id="ratio-grid" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="1.4" cy="1.4" r=".9" fill="#c4cfdf"/></pattern>
+            </defs>
+            <g id="ratio-layout" transform="translate(68 34)">
+              <rect id="overlap-field" width="360" height="240" fill="url(#ratio-grid)"/>
+              <rect width="240" height="240" fill="url(#confidence-a)" stroke="#cf711e"/>
+              <path d="M120 0V240" stroke="#c8630e" stroke-dasharray="5 6"/>
+              <text x="0" y="-12" fill="#ad4c02" data-en="Neighbor A">邻图 A</text>
+              <g id="tile-b" transform="translate(120 0)">
+                <rect width="240" height="240" fill="url(#confidence-b)" stroke="#285fd7"/>
+                <path d="M120 0V240" stroke="#2a63d4" stroke-dasharray="5 6"/>
+                <path d="M0 0V240" stroke="#275ed2" stroke-width="3"/>
+                <text class="mid-label" x="120" y="216" fill="#1c51b6" data-en="B center">B 中线</text>
+                <text x="240" y="-12" fill="#1f53bf" text-anchor="end" data-en="Current B">当前图 B</text>
+              </g>
+              <text class="mid-label" x="120" y="34" fill="#9c480a" data-en="A center">A 中线</text>
+              <g fill="none" stroke-width="4.3">
+                <path id="trace-shadow" stroke="#fff" stroke-width="9"/>
+                <path id="trace-a" stroke="#ce6108"/>
+                <path id="trace-b" stroke="#1756d0"/>
+              </g>
+              <g id="ratio-p" transform="translate(120 120)">
+                <circle r="10" stroke="#fff" stroke-width="3" fill="#152743"/>
+                <text x="-26" y="-14" font-size="22" fill="#152743">P</text>
+              </g>
+              <path id="overlap-rule" d="M120 248V257H240V248" stroke="#405471" fill="none"/>
+              <text id="overlap-width" x="180" y="279" fill="#2c435f" text-anchor="middle">W / 2</text>
+            </g>
+          </svg>
+          <figcaption id="ratio-comment" aria-live="polite">
+            <span data-case="25" hidden data-en="P is to the right of A’s centerline, toward its outer edge.">P 落在 A 中线右侧，更靠近 A 的右边缘。</span>
+            <span data-case="50" data-en="B’s left edge meets A’s centerline exactly at P.">B 的左边框穿过 A 的中心，在 P 处接续。</span>
+            <span data-case="75" hidden data-en="B starts earlier. P is now left of A’s centerline.">B 提前开始，交点 P 移到了 A 中线左侧。</span>
+          </figcaption>
+        </figure>
+        <div class="overlap-copy">
+          <h4 data-en="A half-width step puts the seam at the center">每次移动半幅，让接缝穿过前图中心</h4>
+          <p data-en="For tiles of width W, a stride of W/2 puts the left edge of B on the centerline of A. Where A’s contour crosses that line, I take the coordinate P. The same construction works vertically.">图宽为 W，步长取 W/2。这样，当前图 B 的左边框就与邻图 A 的中线重合。A 中的实体边界穿过这条中线时，就给出了接续点 P。上下相邻的图也同理。</p>
+          <h4 data-en="Pass the point and let B infer the shape">只传交点，把后面的走势留给当前图</h4>
+          <p data-en="Which of two parallel lines in B should the model follow? I temporarily clip A at the seam and pass P as a coordinate prompt. That narrows the possible first coordinates. B predicts the rest of the sequence from its own image, so it can use its central context where A was least certain.">图 B 里有两条近似平行的线，该接哪一条？我在接缝处暂时裁掉 A 伸入 B 的线段，只把 P 的坐标写入提示。P 缩小了起点的选择范围，后续坐标由模型根据 B 逐点生成。原先落在 A 右边缘的路段，此时恰好在 B 中部。</p>
+          <p class="prior-note" data-en="Darker shading marks higher expected confidence. Changing overlap illustrates geometry only.">底色越深，预期置信度越高。切换重叠率可比较接缝位置，图中颜色只表示设计假设。</p>
+        </div>
+      </div>
+    </div>
     <div class="study-plots" id="experiment">
       <div class="study-bar">
-        <h3><span class="fig-no">Fig. 03</span><span data-en="With and without point prompts">交点提示对照实验</span></h3>
+        <h3><span class="fig-no">Fig. 04</span><span data-en="Evidence from the prompt comparison">实验验证 · 交点提示的收益</span></h3>
         <div class="series-controls" role="group" aria-label="显示或隐藏两张图中的实验曲线" data-label="Show or hide a series on both charts">
           <button class="baseline" data-series="base" aria-pressed="true"><i></i><span data-en="Single image">仅当前图</span></button>
           <button class="conditioned" data-series="guided" aria-pressed="true"><i></i><span data-en="With points">加入邻图交点</span></button>
         </div>
       </div>
+      <p class="study-finding" data-en="I compared single-image prediction with the same task conditioned on neighboring intersections. With prompts, training loss dropped and mean sequence confidence rose. These results support the value of the added context for sequence generation.">我用单图识别作为基线，检验交点提示能否帮助模型生成坐标序列。加入邻图交点后，训练损失下降，推理时的平均序列置信度上升。两项对照都显示出正向变化。</p>
       <div class="chart-grid">
         <figure>
           <h4 data-en="Lower training loss with points">加入交点后，训练损失更低</h4>
@@ -229,7 +297,7 @@
     </div>
     <div id="risk" class="risk-study">
       <div class="study-bar">
-        <h3><span class="fig-no">Fig. 04</span><span data-en="Where does the error stop?">一个错点会传多远？</span></h3>
+        <h3><span class="fig-no">Fig. 05</span><span data-en="Where does the error stop?">一个错点会传多远？</span></h3>
         <div class="risk-controls" role="group" aria-label="交点传递过程示意" data-label="Inspect a point handoff">
           <button data-risk="0" aria-pressed="true" data-en="Handoff">传交点</button>
           <button data-risk="1" aria-pressed="false" data-en="Training">扰动训练</button>

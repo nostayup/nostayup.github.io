@@ -5,17 +5,46 @@
 const mint='#45f7ce', blue='#64bcff', gold='#ffc65c';
 const copy=[
   [
-    ['同一段路，两张图都看得见','路边停着几辆车，遮住了部分路缘，周围的点云也很模糊。切图后，黄框里的白箭头在两张图里各出现一次。','Two images share a stretch of road','Parked vehicles obscure the curb and scatter the returns. Once the scan splits into two tiles, find the same white arrow inside both yellow bands.'],
+    ['同一段路，两张图都看得见','路边停着几辆车，遮住了部分路缘，周围的点云也很模糊。相邻两图重叠 50%，黄色区域里能看到同一个白箭头。','Two images share a stretch of road','Parked vehicles obscure the curb and scatter the returns. The tiles overlap by 50%. Look for the same white arrow in both yellow bands.'],
     ['各自识别，画出了两条线','模型每次只看一张图。路缘模糊的地方，图 A 沿外缘画，图 B 选了更靠里的线。两图叠回去，白箭头重合了，边界却错开了。','Two predictions for one curb','The model sees one image at a time. A traces the outer curb. B picks a line farther in. When the images overlap, the arrows match but the contours do not.'],
     ['让图 B 接着图 A 画','新算法把图 A 的边界与图 B 的左边框交会的位置标成黄点。把这两个点的坐标和图 B 一起给视觉语言模型（VLM），它就有了起点。','Give B a starting point','The two yellow points mark where A’s accepted contours cross the edge of B. The VLM receives those coordinates together with image B and continues the contours.'],
     ['先检查接缝，再传给下一张图','回看白箭头旁的那段路缘，两次预测接成了一条线。系统还会检查端点与轮廓形状，确认后再把结果传下去。','Check the seam before moving on','Look beside the same arrow. The two predictions form a single contour. The system checks endpoints and shape before passing the result on.']
   ],[
-    ['从平面识别到三维分层','桥面和地面投影到同一位置，却不能接在一起。先看完整点云，再跟随黄色窗口，看模型如何逐块画出地面边界。','From flat images to 3D','The bridge and the road below overlap in plan view. Watch the yellow window move across the point cloud as the ground contours appear one tile at a time.'],
-    ['先判断两块图是否共享路面','系统在图块重叠区采样，对比数字高程模型（DEM）中的高度。只有足够多的采样点高度相近，两块图才可能共享提示。','Which tiles share a surface?','Compare samples from the digital elevation models (DEMs) in the overlap. Enough locations must agree in height before two tiles can share prompts.'],
-    ['高架只接收同层交点','将高度和反射强度一起输入 VLM。白点来自同一桥面，金色边界沿高架延伸。下方蓝线即使在俯视图里相交，也不参与这次续画。','Continue on the deck','The VLM sees height and intensity together. White points from the same deck guide the gold contours. Blue lines on the road below supply no prompts here.'],
-    ['侧面看，两层各自连通','蓝色地面道路从桥下穿过。金色高架越过主路，落地后才接到右侧路网。同一套坐标序列生成方法可以逐层复用。','Two continuous levels','The blue road passes below the bridge. Gold contours connect to the right-hand network only at the landing. The same sequence generator works on each level.']
+    ['同一位置有两层路','先看完整点云。黄框从左下角开始，每次向右移动半幅。白点标出当前图边框上的交点，模型从这里继续画线。','Two roads at the same location','The first window starts in the lower left. Each step to the right advances half a tile. White dots mark where the model can continue a contour at the tile edge.'],
+    ['窗口没动，路面换了','看桥下的纵向道路。同一个黄框先识别桥面，再识别地面。系统比较重叠区的采样高程，筛选能提供交点的同层邻图。','Same window, different surfaces','At the crossing, the same window reads the deck first, then the road beneath it. Elevation samples in the overlap identify neighbors on the same surface.'],
+    ['只从同层边界接着画','俯视时，桥面和地面的边界在图内交叉。传给模型的是同层轮廓与图框的交点。沿着白点看，桥下的道路会独立向上延伸。','Continue on the same surface','The deck and ground cross in projection. Prompts come from contours on the matching surface at the tile edge. The road below continues north on its own.'],
+    ['旋转轮廓，看清上下层','从侧面看，双向高架跨过地面主路，在右侧落地。两层共用同一套序列识别方法，交叉处的边界各自连续。','Rotate the contours to see the separation','The two-way bridge passes above the ground road and touches down on the right. Both levels use the same sequence model and stay distinct at the crossing.']
   ]
 ];
+// Recorded input windows, in playback order. A location can appear twice.
+// Each prompt carries its contour ID as well as its observed screen position.
+// 0–3 are the western, northeast, southeast and inner edges, 4–5 the deck.
+const scans=[
+  [  7,326,345,0,[[0,423,530],[2,433,530]]],
+  [ 18,419,345,0,[[0,423,530],[2,433,530]]],
+  [ 29,512,345,0,[[3,512,366.9],[2,512,394.3]]],
+  [ 40,326,252,1,[[5,326,344.5],[4,326,365.2]]],
+  [ 51,326,252,0,[[0,451.5,437],[2,460.2,437]]],
+  [ 64,419,252,1,[[5,419,333.4],[4,419,354]]],
+  [ 76,419,252,0,[[0,451.4,437],[2,460.2,437]]],
+  [ 89,512,252,0,[[3,512,270.4],[4,512,343.2],[3,512,366.9],[2,512,394.3]]],
+  [102,326,159,0,[[0,472.2,344.5],[3,491.9,344.6]]],
+  [114,419,159,1,[[5,419,333.4],[4,512,343.3],[0,472.2,344.5],[4,501.8,344.6]]],
+  [124,419,159,0,[[3,491.8,344.3],[0,472.2,344.5]]],
+  [139,512,159,0,[[0,512,195],[3,512,270.4],[4,512,343.1],[2,675,344.6],[3,639.2,344.8]]],
+  [152,326, 66,0,[[0,490.5,252]]],
+  [164,419, 66,0,[[0,490.5,252],[1,539.1,252]]],
+  [177,512, 66,0,[[0,512,195],[1,539.3,252]]]
+].map(([start,x,y,deck,pins])=>({start,x,y,deck,pins}));
+const frameAt=t=>7+(t-4)*7.2;
+function scanIndex(t){
+  const frame=frameAt(t);
+  if(frame>=187)return scans.length;
+  let i=0;
+  while(i<scans.length&&scans[i].start<=frame)i++;
+  return i-1;
+}
+const scanTime=i=>4+((scans[i+1]?.start??187)-7.7)/7.2;
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 function smooth(n,a,b){const t=clamp((n-a)/(b-a));return t*t*(3-2*t)}
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -97,32 +126,32 @@ function buildModel(scene){
   }
   // Build the elevated deck as one continuous two-way cross section.
   function bridge(path){
-    const edges=[[],[]],dy=-.112;
+    const edges=[[],[]],dy=-.119;
     let prev;
     path.forEach(([x,y,z],i)=>{
       const pos=(s,h=0,l=0)=>[x+l,y+s+dy*l,Math.max(-.04,z+h)];
-      const lo=pos(10.933),hi=pos(-10.933);
-      edges[0].push(pos(10.933,.52));edges[1].push(pos(-10.933,.52));
+      const lo=pos(10.32),hi=pos(-10.32);
+      edges[0].push(pos(10.32,.52));edges[1].push(pos(-10.32,.52));
       if(prev)masks.push([prev[0],prev[1],hi,lo]);
       prev=[lo,hi];
-      for(let j=-10.9;j<10.9;j+=.413){
+      for(let j=-10.27;j<10.27;j+=.413){
         const u=j+random()*.4;
         grain(...pos(u,noise()*.19,noise()*.49),[114,141,159],.47+random()*.55,.97,2);
       }
       for(const s of [-1,1]){
         grain(...pos(s*.32,.15),[236,227,189],1,1.1,2);
         if(i%23<10)grain(...pos(s*5.36,.17),white,.94,1.04,2);
-        grain(...pos(s*10.35,.13),silver,1,1,2);
-        grain(...pos(s*10.94,.56),white,.87,1,2);
+        grain(...pos(s*9.82,.13),silver,1,1,2);
+        grain(...pos(s*10.32,.56),white,.87,1,2);
         const rail=1.5*smooth(z,0,5);
-        if(i%8===0&&rail>0)stroke(pos(s*10.94),pos(s*10.94,rail),silver,.35,1,2);
-        grain(...pos(s*10.94,rail),steel,.98,1,2);
+        if(i%8===0&&rail>0)stroke(pos(s*10.32),pos(s*10.32,rail),silver,.35,1,2);
+        grain(...pos(s*10.32,rail),steel,.98,1,2);
         // Near the landing the parapet becomes a short retaining wall.
         for(let h=0;h<(z<7?z:2.45);h+=.33)
-          grain(...pos(s*10.92,-h),h<1?silver:concrete,.95,1,2);
+          grain(...pos(s*10.31,-h),h<1?silver:concrete,.95,1,2);
         if(z>3)grain(...pos(s*6.4,-2.4),steel,.87,.95,2);
       }
-      if(i%103===37&&i<410)lamp(pos(-10.87),0,1,2);
+      if(i%103===37&&i<410)lamp(pos(-10.24),0,1,2);
       if(i===100||i===298||i===214)car(pos,i===214?-7.6:7.6,2);
     });
     return edges;
@@ -330,30 +359,33 @@ function buildModel(scene){
     ];
     // Follow just one curb through two overlapping input windows. Keep
     // the original, busier example for the full-context comparison.
-    const edgeA=[...ne.filter(p=>p[1]>=-28),...north.filter(p=>p[0]<=258)];
-    const edgeB=trace([[202,-10.6],[230,-10.9],[254,-11.5],[277,-12.8],[302,-16.3],[325,-17.6],[364,-17.2],[402,-17.6]]);
+    const edgeA=[...ne.filter(p=>p[1]>=-19&&p[0]>=96),...north.filter(p=>p[0]<=308)];
+    const edgeB=trace([[202,-10.6],[230,-10.9],[254,-11.5],[277,-12.8],[302,-16.3],[325,-17.6],[364,-17.2],[414,-17.6]]);
     paths.push(prior,predicted,older,edgeA,edgeB);
 
   }else{
-    // Plan coordinates follow the annotated ground view. One connected
-    // footprint wraps around a single opening beneath the bridge approach.
-    const ref=(x,y,z=.52)=>[(x-470)/3,(y-785)/3,z];
+    // Plan coordinates are registered to the same raster as the recognition windows.
+    // Retain the existing lane, vegetation and pavement model in its local coordinates.
+    const world=([x,y,z=.52])=>[x-480,y-334,z];
+    const ref=(x,y,z=.52)=>world([326+x*.326,76+y*.33,z]);
     const route=knots=>trace(knots.map(p=>ref(...p)));
-    const landing=626,axis=x=>841-.112*x;
-    const left=route([[641,-28],[632,64],[612,155],[583,267],[546,408],[515,486],
-      [476,562],[450,618],[437,673],[434,737],[439,806],[442,862],[437,926],
-      [420,987],[388,1074],[349,1155],[307,1260]]);
-    const northeast=route([[703,-28],[696,61],[677,157],[646,268],[619,367],[609,423],
-      [616,466],[634,504],[669,544],[732,598],[788,649],[825,675],[865,692],
-      [929,694],[1015,689],[1142,676]]);
-    const southeast=route([[367,1260],[393,1187],[423,1112],[451,1060],[482,1029],[539,997],
-      [588,959],[620,938],[653,928],[735,928],[817,934],[897,939],[950,941],
-      [974,937],[994,918],[1044,844],[1089,790],[1117,769],[1142,758]]);
-    const inside=route([[landing,axis(landing)-32.8],[656,723],[684,704],[699,677],[699,641],
-      [688,609],[669,585],[637,568],[601,566],[565,578],[538,603],[516,647],[503,692],
-      [498,747],[501,802],[509,851],[523,867],[548,874],[596,875],[649,873],[708,874],
-      [753,878],[790,889],[874,894],[921,894],[946,886],[961,867],[966,843],[961,819],
-      [948,797],[929,783],[903,777],[853,779],[748,790],[landing,axis(landing)+32.8]]);
+    const measured=pts=>trace(pts.map(world));
+    const landing=(512-326)/.326,axis=x=>(355-.119*.326*x-76)/.33;
+    const left=measured([[537.5,66],[536.5,84],[535,102],[531.5,120],[522.5,156],
+      [511.7,195],[504.5,222],[500.5,232],[490.5,252],[480.5,270],[475.5,282],
+      [471,301],[469.5,316],[472.2,345],[471.5,361],[469.5,381],[467.5,394],
+      [461.5,410],[451.5,437],[440,465],[430,490],[426.5,510],[423,530]]);
+    const northeast=measured([[557,66],[556,84],[554.5,102],[551,120],[542,156],[532,195],
+      [526.5,222],[531,240],[539.2,252],[558,270],[581,292],[597,303],
+      [615,307.5],[639,307],[675,303.5],[697,301]]);
+    const southeast=measured([[433,530],[436,510],[439,496],[449,465],[460.2,437],[468.5,425],
+      [485.5,410],[503.5,401],[511.7,394.3],[530,383],[550,382.5],[601,385.5],
+      [630,387],[644,386],[653,376],[665,357],[675,345],[690,332.5],[697,329]]);
+    const inside=measured([[512,322.546],[530,315],[545,309],[551,301],[552.5,292],[550.5,282],
+      [540.5,270],[527.5,265],[511.7,270.4],[502.5,282],[494.5,301],[490,319],
+      [491.9,344.5],[493.5,356],[497,363],[511.7,367],[530,367.5],[550,364.5],
+      [565,365.5],[580,368.5],[600,371.5],[627,372.5],[639,367],[642,354],
+      [639,344.6],[630,336],[615,334],[580,336],[565,337.5],[512,343.186]]);
     const ground=[left,northeast,southeast,inside];
     surface([[...left,...southeast,...northeast.slice().reverse()],inside]);
     ground.forEach(kerb);
@@ -371,7 +403,9 @@ function buildModel(scene){
     gore([[732,652],[714,709],[787,701]]);
     gore([[975,779],[1063,770],[998,849]]);
     const lane=(pts,dashed=false,tone=white,br=.83)=>paint(route(pts.map(([x,y])=>[x,y,.2])),tone,dashed?10:0,3.8,.21,br);
-    const divider=[[670,-28],[661,65],[643,155],[614,267],[581,390],[550,478],[511,552],[479,618],[465,681],[464,738],[472,830],[470,898],[451,982],[411,1086],[374,1168],[336,1260]];
+    const divider=[[670,-28],[661,65],[643,155],[614,267],[581,390],[550,478],[511,552],
+      [479,618],[465,681],[468,738],[477,830],[477,898],[457,982],[416,1086],[381,1168],
+      [334,1260],[313,1330],[313,1375]];
     lane(divider,true,white,.94);
     lane([[1041,819],[1001,881],[969,910],[947,919],[869,916],[782,913],[728,909]],true,silver,.74);
     lane([[786,731],[900,720],[1040,703],[1142,693]],true,silver,.9);
@@ -402,33 +436,56 @@ function buildModel(scene){
     for(const [x,y] of [[571,312],[430,681],[426,930],[993,684],[791,936],[720,589],[693,80],[1121,678]]){
       lamp(ref(x,y,0),1,0,1);
     }
-    // The yellow two-way segment is the only structure above grade.
-    // It meets the ground footprint at one shared seam, before the forks.
-    const start=-76;
-    const height=x=>14.8*(1-smooth(x,440,landing));
-    const deck=x=>ref(x,axis(x),height(x));
-    const high=bridge(linear(491,t=>deck(mix(start,landing,t))));
-    for(const x of [0,106,214,321,405,535])pier(...deck(x),.111,.994,10.87);
-    // Each ground sample belongs to its first covering crop. Partition
-    // continuous polylines at patch edges, never connect separate runs.
-    const windows=[[-7,83],[90,83],[187,83],[187,-14],[90,-14],[-7,-14],[90,-111],[90,-208]];
-    const fragments=windows.map(()=>[]);
-    for(const path of ground){
-      const ids=path.map(([x,y])=>windows.findIndex(([u,v])=>Math.abs(x-u)<=97&&Math.abs(y-v)<=97));
-      let start=0;
-      while(start<ids.length){
-        const id=ids[start];
-        let end=start+1;
-        while(end<ids.length&&ids[end]===id)end++;
-        if(id>=0){
-          const segment=path.slice(start?start-1:0,end+(end<ids.length?1:0));
-          if(ids[end]<id||id===0)segment.reverse();
-          fragments[id].push(segment);
+    // The deck and the ground share only the two endpoints at the landing.
+    const height=x=>14.8*(1-smooth(x,470,512));
+    const deck=x=>world([x,355-.119*(x-326),height(x)]);
+    const high=bridge(linear(491,t=>deck(mix(326,512,t))));
+    for(const x of [344,378,412,450,499])pier(...deck(x),.118,.993,10.32);
+    const edges=[...ground,...high];
+    const seen=edges.map(p=>new Uint8Array(p.length));
+    const tiles=scans.map(({x,y,deck,pins})=>{
+      // Preserve the measured prompt in plan view. At a crossing, take
+      // elevation from the referenced contour, never its XY neighbor.
+      const anchors=pins.map(([id,u,v])=>world([u,v,id>=4?height(u)+.52:.52]));
+      // Outer raster bounds are inclusive. Trace a deck window down to
+      // its landing so the outline stays registered during a manual orbit.
+      const right=Math.min(x+186,697),bottom=y+186-(y>=252?1:0);
+      const rim=(u,v)=>world([u,v,deck?height(u)+.52:.52]);
+      const border=v=>linear(deck?48:1,t=>rim(mix(x,right,t),v));
+      const box=[...border(y),...border(bottom).reverse()];
+      const runs=[];
+      edges.forEach((path,id)=>{
+        const elevated=id>=4;
+        // Resolve connected surfaces within each crop: on the bridge
+        // pass, the east approach can continue past the landing.
+        const part=path.map(([a,b],k)=>{
+          const u=a+480,v=b+334;
+          const inCrop=u>=x-.5&&u<=right&&v>=y-.5&&v<=bottom+.25;
+          const approach=u>=512&&v<=344&&(id===1||id===3);
+          const visible=deck?(elevated||approach):!elevated;
+          if(inCrop&&visible){
+            const alreadySeen=seen[id][k];
+            seen[id][k]=1;
+            return alreadySeen?3:2;
+          }
+          return seen[id][k];
+        });
+        for(let a=0;a<part.length;){
+          const state=part[a];
+          let b=a+1;
+          while(b<part.length&&part[b]===state)b++;
+          if(state){
+            const line=path.slice(a,b+(part[b]?1:0));
+            const dist=p=>Math.min(...anchors.map(q=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])));
+            if(state>1&&dist(line.at(-1))<dist(line[0]))line.reverse();
+            runs.push({line,elevated,active:state>1,prior:state!==2});
+          }
+          a=b;
         }
-        start=end;
-      }
-    }
-    paths.push(ground,high,windows,fragments);
+      });
+      return {anchors,box,runs};
+    });
+    paths.push(ground,high,tiles);
   }
   return {data:new Float32Array(raw),color:new Uint32Array(colors),masks,paths};
 }
@@ -437,17 +494,19 @@ function buildModel(scene){
 function camera(scene,time){
   // [time, target X, target Y, target Z, yaw, elevation, horizontal span]
   const keys=scene?[
-    [0,1,-1,7,.04,.43,296],[3.9,1,-1,7,.04,.43,296],
-    [5.8,37,35,3,.01,.68,382],[8,90,32,3,0,.83,442],
-    [10,104,2,3,0,1.04,467],[12,65,-9,3,0,1.06,467],
-    [14.4,30,-46,3,0,.91,495],[16.6,22,-87,3,0,.61,510],
-    [18,4,-32,6,.02,.45,389],[20,-66,3,9,-.085,.58,352],
-    [23.1,-38,1,10,-.16,.61,282],[26,8,-1,7,-.23,.57,281],
-    [27.4,8,-1,7,-.23,.57,281],[30,1,0,8,-.195,.206,222],
-    [31.6,1,0,8,-.195,.206,222],[35,1,-1,7,.04,.43,296],[36,1,-1,7,.04,.43,296]
+    [0,26,-23,7,.04,.43,389],[2.25,26,-23,7,.04,.43,389],
+    // Pan during the next window's initial flash. A paused last tile
+    // in each row must still show both the bottom edge and its prompts.
+    [4,32,104,0,0,Math.PI/2,441],[8.58,32,104,0,0,Math.PI/2,441],
+    [9.16,32,11,0,0,Math.PI/2,441],[17.19,32,11,0,0,Math.PI/2,441],
+    [17.77,32,-82,0,0,Math.PI/2,441],[24.13,32,-82,0,0,Math.PI/2,441],
+    [24.71,32,-175,0,0,Math.PI/2,441],[29,32,-175,0,0,Math.PI/2,441],
+    [30,32,-36,4,0,Math.PI/2,758],[30.4,32,-36,4,0,Math.PI/2,758],
+    [31.9,32,-23,6,-.14,.53,478],[33.6,29,-17,7,-.19,.183,414],
+    [34.35,29,-17,7,-.19,.183,414],[36,30,-28,7,.125,.398,428]
   ]:[
     [0,228,-6,1,-.18,.84,151],[1.85,228,-6,1,-.18,.84,151],
-    [4,230,0,0,0,Math.PI/2,384],[14.55,230,0,0,0,Math.PI/2,384],
+    [4,255,0,0,0,Math.PI/2,388],[14.55,255,0,0,0,Math.PI/2,388],
     [16.5,230,-6,0,0,Math.PI/2,141],[20.8,230,-6,0,0,Math.PI/2,141],
     [23,242,-2,0,0,1.38,212],[27.5,303,9,1,-.17,1.0,227],
     [30,303,9,1,-.17,1.0,227],[33.6,206,0,1,-.21,.91,439],[36,206,0,1,-.21,.91,439]
@@ -464,9 +523,16 @@ function renderer(canvas,scene,offline=false){
     const w=canvas.width,h=canvas.height;
     if(!w||!h)return;
     const [ox,oy,oz,yaw,alt,span]=settings.pose||camera(scene,time);
-    const scale=Math.min(w,h*(scene?2.23:2.36))/span;
     const unit=offline?w/935:Math.max(.8,Math.min(1.62,w/500)*settings.dpr**.53);
-    const mode=settings.mode??0; // both levels by default, individual layers on request
+    const mode=settings.mode??0;
+    const index=scene?scanIndex(time):-1;
+    const current=mode===0&&settings.trace!==false&&scans[index];
+    const underlay=current&&!current.deck;
+    const contoursOnly=scene&&!mode&&settings.trace!==false&&!settings.pose&&time>=30;
+    const maskDeck=scene&&mode!==2&&!underlay&&!contoursOnly;
+    const planFocus=smooth(time,2.25,4)*(1-smooth(time,30.4,31.9));
+    const focus=settings.pose?Number(alt===Math.PI/2):planFocus;
+    const scale=Math.min(w,h*(scene?mix(1.75,1.373,focus):2.36))/span;
     const ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(alt),sb=Math.sin(alt);
     const ax=scale*ca,bx=-scale*sa,ay=scale*sa*sb,by=scale*ca*sb,cy=-scale*cb;
     const cx=w*.5-ox*ax-oy*bx, center=h*.5-ox*ay-oy*by-oz*cy;
@@ -483,7 +549,7 @@ function renderer(canvas,scene,offline=false){
     pixels.set(back);depth.fill(-10000);
     // Deck depth pre-pass. A continuous surface occludes the lower roadway
     // even through gaps in the sample cloud. In a side view it leaves headroom.
-    if(scene&&mode!==2){
+    if(maskDeck){
       deckMask.fill(0);
       for(const quad of masks){
         const a=project(quad[0]),b=project(quad[1]),c=project(quad[3]);
@@ -516,9 +582,9 @@ function renderer(canvas,scene,offline=false){
     }
     const dot=clamp(scale*.51,1.03,Math.min(4.4,unit*2.5));
     const tmpA=sa*cb,tmpB=ca*cb;
-    for(let i=0,n=0;i<data.length;i+=5,n++){
+    for(let i=0,n=0;!contoursOnly&&i<data.length;i+=5,n++){
       const group=data[i+4];
-      if(mode===1&&group!==2||mode===2&&group===2)continue;
+      if(mode===1&&group!==2||(mode===2||underlay)&&group===2)continue;
       const X=data[i],Y=data[i+1],Z=data[i+2];
       const x=cx+X*ax+Y*bx,y=center+X*ay+Y*by+Z*cy;
       if(x<3||y<3||x>=w-4||y>=h-4)continue;
@@ -566,9 +632,11 @@ function renderer(canvas,scene,offline=false){
       ctx.beginPath();for(const p of points){const [x,y]=project(p);ctx.lineTo(x,y)}
       ctx.fillStyle='#ffc65c16';ctx.fill();ctx.restore();
       line([...points,points[0]],gold,1,opacity*.8,true);
+      const half=points.length/2;
+      const corners=[points[0],points[half-1],points[half],points.at(-1)];
       for(let i=0;i<4;i++){
-        const near=j=>points[i].map((v,k)=>mix(v,points[(i+j)%4][k],.062));
-        line([near(3),points[i],near(1)],gold,1.9,opacity);
+        const near=j=>corners[i].map((v,k)=>mix(v,corners[(i+j)%4][k],.062));
+        line([near(3),corners[i],near(1)],gold,1.9,opacity);
       }
     }
     function tag(p,title,tint,dx,dy){
@@ -623,7 +691,7 @@ function renderer(canvas,scene,offline=false){
           // projection. Only the sheets move, never a predicted contour.
           const outline=smooth(time,4,5)*(1-smooth(time,14.32,14.55));
           const px=x=>Math.round(project([x,0,0])[0]);
-          const x0=px(58),l=px(202),r=px(258),x1=px(402);
+          const x0=px(96),l=px(202),r=px(308),x1=px(414);
           const mid=Math.round(h/2);
           // Leave room for the camera controls above A and below B.
           const dpr=settings.dpr;
@@ -679,7 +747,7 @@ function renderer(canvas,scene,offline=false){
               ctx.restore();
               if(gap>font*.8)chip((l+r)/2,mid,en?'Same stretch':'同一段路',gold,smooth(gap,font*.8,font*1.24));
             }
-            if(time<5.85)chip((l+r)/2,mid-hh-font*1.29,en?'Shared area':'重叠区域',gold,titleOpacity*(1-smooth(time,5.15,5.8)));
+            if(time<5.85)chip((l+r)/2,mid-hh-font*1.29,en?'50% overlap':'重叠 50%',gold,titleOpacity*(1-smooth(time,5.15,5.8)));
           }
         }else{
           landmark();
@@ -732,62 +800,36 @@ function renderer(canvas,scene,offline=false){
           }
         }
       }else{
-        const [ground,high,windows,fragments]=paths;
-        const both=mode===0,groundEnd=17.6;
-        // The point cloud is complete throughout. Only inferred contours
-        // accumulate, clipped at the edge of each successive input tile.
-        if(mode!==1){
-          if(!both||time>=groundEnd){
-            ground.forEach(p=>line(p,blue,1.7,.98,false,both));
-          }else if(time>=4){
-            const phase=(time-4)*windows.length/(groundEnd-4);
-            const active=Math.floor(phase),u=phase-active;
-            const [x,y]=windows[active];
-            const fade=smooth(u,0,.12)*(1-smooth(u,.77,1));
-            tile([[x-97,y-97,.4],[x+97,y-97,.4],[x+97,y+97,.4],[x-97,y+97,.4]],fade*.84);
-            for(let j=0;j<=active;j++){
-              for(const p of fragments[j]){
-                const f=j===active?smooth(u,.12,.87):1;
-                line(f===1?p:p.slice(0,Math.ceil(f*p.length)),blue,1.7,.98,false,true);
-              }
+        const [ground,high,tiles]=paths;
+        const ink='#f8fcff';
+        if(current){
+          const {anchors,box,runs}=tiles[index];
+          // The recording flashes a patch before exposing its prompts.
+          // Adjacent patches re-predict the shared half-width.
+          const age=frameAt(time)-current.start;
+          const end=(scans[index+1]?.start??187)-current.start;
+          const reveal=smooth(age,5,end-1);
+          tile(box,.91);
+          for(const {line:points,elevated,active,prior} of runs){
+            const dim=underlay&&elevated;
+            if(prior)line(points,mint,1.5,dim?.25:active?.46:.88,false,!elevated&&maskDeck);
+            if(active&&reveal>0){
+              line(points.slice(0,Math.ceil(points.length*reveal)),mint,2.15,1,false,!elevated&&maskDeck);
             }
           }
-        }
-        if(mode!==2){
-          if(!both||time>=27){
-            high.forEach(p=>line(p,gold,2.02));
-          }else if(time>=18){
-            const phase=(time-18)/3;
-            const active=Math.floor(phase),u=phase-active;
-            const cuts=[0,306,459,491],a=cuts[active],b=cuts[active+1];
-            const f=smooth(u,.14,.88),last=Math.round(mix(a,b,f));
-            const fade=smooth(u,0,.13)*(1-smooth(u,.78,1));
-            // Measure the crop on the elevated surface. Its perimeter
-            // follows the descent to ground, even from a low side view.
-            const start=Math.max(0,a-153);
-            const lip=(j,side)=>{
-              const [x,y,z]=high[side][j];
-              return [x,y+(side?-1:1)*12,z+.14];
-            };
-            const outline=[];
-            for(let j=start;j<b;j+=6)outline.push(lip(j,0));
-            outline.push(lip(b,0),lip(b,1));
-            for(let j=b;j>start;j-=6)outline.push(lip(j,1));
-            outline.push(lip(start,1),lip(start,0));
-            line(outline,gold,.93,.62*fade,true);
-            for(const p of high){
-              line(p.slice(0,last+1),gold,2.02);
-              if(active&&u<.9)pin(p[a-153],3.4,'#f4f9ff');
-            }
-            if(labels&&active&&u<.9)tag(high[1][a-153],en?'Same deck':'同层交点','#f4f9ff',1.8,-3.3);
+          if(age>=5){
+            for(const p of anchors)pin(p,clamp(2.9*scale/unit,2.05,3.05),ink);
           }
-        }
-        if(labels){
-          if(mode===2)tag([2,1,1],en?'Ground road':'地面道路',blue,-2.4,-2.85);
-          if(mode===1)tag(high[1][303],en?'Two-way deck':'双向高架',gold,1.75,-3.4);
-          if(both&&time>=27){
-            tag(high[1][337],en?'Elevated span':'双向高架',gold,-1.65,-3.6);
-            tag([3,25,1],en?'Ground road':'地面道路',blue,-4.5,2.96);
+        }else if(mode||time>=29){
+          if(mode!==1)ground.forEach(p=>line(p,mint,1.85,1,false,maskDeck));
+          if(mode!==2)high.forEach(p=>line(p,mint,1.85));
+          if(labels){
+            if(mode===2)tag([-8,18,1],en?'Ground road':'地面道路',ink,-2.4,-2.85);
+            if(mode===1)tag(high[1][303],en?'Two-way deck':'双向高架',ink,1.75,-3.4);
+            if(!mode&&time>=31.65){
+              tag(high[1][306],en?'Elevated span':'双向高架',ink,-1.65,-3.6);
+              tag([-11,56,.52],en?'Ground road':'地面道路',ink,2.2,3.3);
+            }
           }
         }
       }
@@ -795,14 +837,14 @@ function renderer(canvas,scene,offline=false){
     ctx.restore();
   };
 }
-const api={copy,camera,renderer,offline:(canvas,scene)=>renderer(canvas,scene,true)};
+const api={copy,camera,scans,scanIndex,scanTime,renderer,offline:(canvas,scene)=>renderer(canvas,scene,true)};
 if(typeof module!=='undefined')module.exports=api;
 else root.CloudDemo=api;
 })(typeof window==='undefined'?globalThis:window);
 
 if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   'use strict';
-  const {renderer,copy,camera}=window.CloudDemo;
+  const {renderer,copy,camera,scans,scanIndex,scanTime}=window.CloudDemo;
   const q=s=>document.querySelector(s),buttons=s=>Array.from(document.querySelectorAll(s));
   const holder=q('#cloud'),shell=q('#cloud-shell'),canvas=q('#cloud-map');
   const dialog=q('#cloud-dialog'),viewer=q('#viewer'),enlarge=q('#cloud-enlarge');
@@ -814,6 +856,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   let visible=false,drawId=0,last=0,rendered=-1,dpr=1,rate=1;
   let pose=null,mode=0,view='orbit',show=true;
   const t=(zh,eng)=>en?eng:zh;
+  const inspector=q('#scan-inspector'),back=q('#scan-back'),forward=q('#scan-forward');
   const step=()=>Math.min(3,Math.floor(time/9));
   const clock=n=>'00:'+String(Math.floor(n)).padStart(2,'0');
   const press=(el,on)=>el.setAttribute('aria-pressed',String(on));
@@ -826,6 +869,15 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   ];
   function draw(){
     const idx=step();
+    inspector.hidden=!scene||!show||!!mode;
+    if(!inspector.hidden){
+      const i=scanIndex(time),scan=scans[i];
+      back.disabled=i<0;forward.disabled=i>=scans.length;
+      const kind=scan?.deck?t('桥面','Deck'):t('地面','Ground');
+      const label=scan?String(i+1).padStart(2,'0')+' / '+scans.length+' · '+kind
+        :i<0?t('点云输入','Input'):t('分层结果','Result');
+      set(q('#scan-name'),label);
+    }
     const input=!scene&&idx===0&&!!pose;
     const key=idx+4*mode+(show?0:16)+(input?32:0);
     const selected=mode;
@@ -916,12 +968,13 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   }
   angles.forEach(b=>b.onclick=()=>{
     const v=b.dataset.angle;
-    if(scene&&v==='side'){time=30;mode=0;show=true}
+    if(scene&&v==='side'){time=33.6;mode=0;show=true}
     pose=camera(scene,time);playing=false;view=v;
-    if(v==='side')pose=scene?camera(1,30):[202,0,3,-.23,.24,385];
+    if(v==='side')pose=scene?camera(1,33.6):[202,0,3,-.23,.24,385];
     if(v==='plan'){
-      pose=scene?[35,-17,6,0,Math.PI/2,405]:[204,0,0,0,Math.PI/2,454];
-      if(scene&&mode===2)pose=[79,-21,0,0,Math.PI/2,336];
+      pose=scene?(scans[scanIndex(time)]&&!mode?camera(1,time):[32,-36,6,0,Math.PI/2,755]):[204,0,0,0,Math.PI/2,454];
+      if(scene)pose[4]=Math.PI/2;
+      if(scene&&mode===2)pose=[76,-36,0,0,Math.PI/2,720];
       if(scene&&mode===1)pose=[-64,0,4,0,Math.PI/2,290];
     }
     if(v==='orbit'){
@@ -933,10 +986,11 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   });
   levels.forEach(b=>b.onclick=()=>{
     playing=false;mode=+b.dataset.layer;show=true;
-    if(view==='plan')pose=mode===2?[79,-21,0,0,Math.PI/2,336]:mode===1?[-64,0,4,0,Math.PI/2,290]:[35,-17,6,0,Math.PI/2,405];
-    else if(view==='side')pose=camera(1,30);
+    if(view==='plan')pose=mode===2?[76,-36,0,0,Math.PI/2,720]:mode===1?[-64,0,4,0,Math.PI/2,290]:[32,-36,6,0,Math.PI/2,755];
+    else if(view==='side')pose=camera(1,33.6);
     else if(mode===1)pose=[-64,0,5,-.31,.59,282];
     else pose=mode===2?[83,-17,0,-.12,1,310]:camera(1,0);
+    if(!mode)time=36;
     sync();
   });
   compare.forEach((b,i)=>b.onclick=()=>{
@@ -956,7 +1010,13 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   function skip(to){
     reset();time=Math.max(0,Math.min(36,to));playing=false;sync();
   }
-  const keyframe=i=>scene?[2,12,23,30][i]:[7.6,17,23.5,35][i];
+  const walk=dir=>{
+    const n=scanIndex(time)+dir;
+    skip(n<0?0:n>=scans.length?33.6:scanTime(n));
+  };
+  back.onclick=()=>walk(-1);
+  forward.onclick=()=>walk(1);
+  const keyframe=i=>scene?[2,12,20.8,33.6][i]:[7.6,17,23.5,35][i];
   q('#cloud-prev').onclick=()=>skip(keyframe(step()-1));
   q('#cloud-next').onclick=()=>skip(keyframe(step()+1));
   play.onclick=()=>{

@@ -816,3 +816,47 @@ html[lang="zh-CN"] #design .section-heading h2 span{display:inline-block}
   .method-title{margin-bottom:16px}
 }
 @media(prefers-reduced-motion:reduce){.plot .baseline,.plot .conditioned{transition:none}}
+
+/* Per-window playback and the spatial confidence prior. */
+#scan-inspector{padding:1px 3px;gap:0}
+#scan-name{font-size:.79rem;line-height:1.3;font-weight:550;color:#e2edff;text-align:center;min-width:104px;font-variant-numeric:tabular-nums}
+#scan-inspector button{color:white;min-width:30px}
+@media(max-width:1100px){
+  .cloud-bottom:has(#scan-inspector:not([hidden])) #cloud-tip{display:none}
+}
+@media(max-width:400px){
+  #scan-name{font-size:.74rem;min-width:87px}
+  #scan-inspector button{min-width:28px}
+}
+#principle{margin-top:34px;scroll-margin-top:1rem}
+.overlap-layout{border-top:1px solid var(--line);padding-top:24px;display:grid;grid-template-columns:1.1fr 1fr;gap:5%;align-items:center}
+.overlap-study{background:#fbfcff;border-radius:13px;border:1px solid #dbe4f1;overflow:hidden}
+.overlap-head,.ratio-buttons{display:flex;align-items:center;justify-content:space-between;gap:3px}
+.overlap-head{padding:14px 5% 6px;color:var(--sub);font-size:.96rem;font-weight:550}
+.ratio-buttons{background:#edf2fa;padding:3px;border-radius:9px}
+.ratio-buttons button{font:550 .9rem var(--mono);color:#47607b;min-height:34px;border-radius:6px;padding:0 14px}
+.ratio-buttons button:is([aria-pressed=true],:hover){color:var(--blue);background:#fff;box-shadow:0 2px 6px #0b294914}
+.overlap-study svg{display:block;stroke:none;fill:none;width:100%;height:auto;font-size:16px;font-weight:590;margin:9px auto 14px;max-width:588px}
+.overlap-study .mid-label{text-anchor:middle;paint-order:stroke;stroke:#fbfcff;stroke-width:5px}
+.overlap-study figcaption{border-top:1px solid var(--line);color:#364e71;line-height:1.65;font-size:.94rem;text-align:center;padding:12px 15px;background:#f2f6fe;text-wrap:pretty}
+.overlap-copy h4{font-size:clamp(1.12rem,1.41vw,1.33rem);font-weight:600;line-height:1.5;margin:0 0 8px}
+.overlap-copy p,.study-finding{font-size:clamp(.99rem,1.15vw,1.08rem);line-height:1.8;color:var(--sub);text-wrap:pretty}
+.overlap-copy h4:not(:first-child){margin-top:21px}
+.overlap-copy .prior-note{font-size:.88rem;color:var(--muted);padding-top:16px;line-height:1.72}
+#design #experiment{margin-top:54px}
+.study-finding{padding:0 0 20px}
+@media(max-width:1024px){
+  .overlap-layout{grid-template-columns:1fr 1fr;gap:24px}
+  .ratio-buttons button{padding:0 10px}
+}
+@media(max-width:760px){
+  .overlap-layout{display:flex;flex-direction:column;align-items:stretch;padding-top:16px;gap:20px}
+  .overlap-head{padding:10px 12px 4px;font-size:.875rem}
+  .ratio-buttons button{padding:0 10px;font-size:.835rem}
+  .overlap-study svg{font-size:18px}
+  .overlap-study figcaption{font-size:.88rem;padding:9px 12px;min-height:4.6em;display:grid;align-items:center}
+  .overlap-copy h4:not(:first-child){margin-top:15px}
+  .overlap-copy p,.study-finding{font-size:.965rem}
+  #design #experiment{margin-top:38px}
+  .study-finding{padding-bottom:14px}
+}

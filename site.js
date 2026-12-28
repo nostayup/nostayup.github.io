@@ -437,3 +437,46 @@ if(isCase && one('#experiment')){
     });
   });
 }
+
+// Keep A fixed in tile coordinates. B slides by (1 − overlap) × W.
+// The shape is illustrative, independent of the two measured plots below.
+if(isCase && one('#principle')){
+  const buttons=all('[data-overlap]'),captions=all('[data-case]');
+  const move=(node,x,y=0)=>node.setAttribute('transform','translate('+x+' '+y+')');
+  const curve=x=>120-44*Math.sin((x-120)/72);
+  const segment=(a,b)=>{
+    let path='M'+a+' '+curve(a);
+    for(let x=a+4;x<b;x+=4)path+='L'+x+' '+curve(x);
+    return path+'L'+b+' '+curve(b);
+  };
+  let offset=120,animation=0;
+  function drawOverlap(x){
+    offset=x;
+    move(one('#ratio-layout'),128-x/2,34);
+    move(one('#tile-b'),x);
+    move(one('#ratio-p'),x,curve(x));
+    one('#overlap-field').setAttribute('width',240+x);
+    one('#trace-a').setAttribute('d',segment(0,x));
+    one('#trace-b').setAttribute('d',segment(x,x+240));
+    one('#trace-shadow').setAttribute('d',segment(0,x+240));
+    one('#overlap-rule').setAttribute('d','M'+x+' 248V257H240V248');
+    one('#overlap-width').setAttribute('x',(x+240)/2);
+  }
+  buttons.forEach(btn=>btn.onclick=()=>{
+    const choice=btn.dataset.overlap;
+    buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+    captions.forEach(c=>c.hidden=c.dataset.case!==choice);
+    const from=offset,to=240*(1-Number(choice)/100);
+    const start=performance.now();
+    cancelAnimationFrame(animation);
+    one('#overlap-width').textContent=({25:'W / 4',50:'W / 2',75:'3W / 4'})[choice];
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches||to===from)return drawOverlap(to);
+    const slide=now=>{
+      const t=Math.max(0,Math.min(1,(now-start)/440));
+      drawOverlap(from+(to-from)*t*t*(3-2*t));
+      if(t<1)animation=requestAnimationFrame(slide);
+    };
+    animation=requestAnimationFrame(slide);
+  });
+  drawOverlap(offset);
+}
