@@ -714,3 +714,105 @@ html:has(.player.wide){overflow:hidden}
   .cloud-layers{margin:6px 0;width:100%}
   .cloud-layers button{flex:1}
 }
+
+/* Comparing an image-only prediction with a point-conditioned sequence */
+.study-lead{max-width:54em;font-size:clamp(1rem,1.2vw,1.13rem);line-height:1.78;color:var(--sub);text-wrap:pretty}
+#design .section-heading{margin-bottom:14px}
+html[lang="zh-CN"] #design .section-heading h2 span{display:inline-block}
+.metric-note p+p{margin-top:10px}
+#design .section-heading h2{line-height:1.32;text-wrap:balance}
+#design{--base:#215cd7;--guided:#db6b0d}
+.study-plots,.risk-study{margin-top:35px;scroll-margin-top:1rem}
+.study-bar,.study-bar h3,.series-controls,.series-controls button,.risk-controls,.metric-note summary,.risk-figure figcaption{display:flex;align-items:center}
+.study-bar,.risk-figure figcaption{justify-content:space-between;gap:12px;flex-wrap:wrap}
+.study-bar{margin-bottom:18px}
+.study-bar h3,.method-title{font-size:clamp(1.15rem,1.65vw,1.5rem);font-weight:600;letter-spacing:-.018em;gap:14px;line-height:1.4}
+.study-bar .fig-no{white-space:nowrap}
+.baseline{color:var(--base)}
+.conditioned{color:var(--guided)}
+.series-controls{gap:18px}
+.series-controls button{gap:8px;min-height:38px;font-size:.94rem;font-weight:540}
+.series-controls button span{color:var(--text)}
+.series-controls i{display:inline-block;width:28px;height:3px;background:currentColor;border-radius:4px;position:relative}
+.series-controls i:after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:currentColor;left:10px;top:-3px;box-shadow:0 0 0 2px #fff}
+.series-controls .conditioned i:after{border-radius:2px}
+.series-controls button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+.chart-grid{border-top:1px solid var(--line);padding-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:6%;position:relative}
+.chart-grid:before{content:'';position:absolute;top:26px;bottom:0;left:50%;border-left:1px solid var(--line)}
+.chart-grid h4,.risk-reading h4{font-size:clamp(1.1rem,1.43vw,1.32rem);line-height:1.46;letter-spacing:-.012em;font-weight:580;margin:0;text-wrap:balance}
+.chart-grid .axis-top,.chart-grid .axis-end,.study-source,.risk-figure figcaption{font-size:.83rem;color:var(--muted);line-height:1.64}
+.chart-grid .axis-end{text-align:right;margin:0 5px 13px}
+.chart-grid .axis-top{margin:13px 0 9px}
+.chart-grid .plot{width:calc(100% - 16px);height:auto;display:block;margin-inline:7px;overflow:visible;fill:none;stroke:none}
+.plot .guides,.plot .axes,.plot .trace,.plot .mean,.plot .shade{fill:none;vector-effect:non-scaling-stroke}
+.plot .guides{stroke:#e3eaf4;stroke-width:1}
+.plot .axes{stroke:#96a9c5;stroke-width:1.2}
+.plot .trace,.plot .shade{stroke:currentColor;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.plot .shade{fill:currentColor;fill-opacity:.115}
+.plot .mean{stroke:currentColor;stroke-width:1.6;stroke-dasharray:5 4}
+.plot circle{fill:currentColor}
+.plot .baseline,.plot .conditioned{transition:opacity .2s ease}
+.off-base .plot .baseline,.off-guided .plot .conditioned{opacity:0}
+.chart-grid figcaption,.risk-reading p,.metric-note p{font-size:clamp(.96rem,1.1vw,1.06rem);color:var(--sub);line-height:1.78;text-wrap:pretty}
+.study-source{margin:17px 0 14px}
+.metric-note{border-block:1px solid var(--line)}
+.metric-note summary{cursor:pointer;list-style:none;justify-content:space-between;padding:14px 0;font-size:1rem;font-weight:540;color:var(--blue);gap:15px}
+.metric-note summary::-webkit-details-marker{display:none}
+.metric-note summary svg{width:18px;height:18px;flex:none}
+.metric-note[open] summary svg{transform:rotate(45deg)}
+.metric-note>div{max-width:54em;padding-bottom:18px}
+.metric-note code,.risk-reading code{font-family:var(--mono);font-size:clamp(.82rem,1.1vw,1rem);color:#1641a0;background:#f3f7fe;border-radius:8px;display:inline-block;margin:13px 0 0;padding:9px 12px;line-height:1.7;max-width:100%;overflow-wrap:anywhere}
+.metric-note code{margin:10px 0 14px}
+.risk-study{margin-top:46px}
+.risk-controls{background:#edf2fa;padding:3px;border-radius:9px;gap:3px}
+.risk-controls button{font-weight:520;font-size:.93rem;color:#47607b;min-height:34px;padding:6px 14px;border-radius:6px}
+.risk-controls button[aria-pressed=true],.risk-controls button:hover{color:var(--blue);background:#fff;box-shadow:0 1px 4px #0b294910}
+#risk-model{display:grid;grid-template-columns:1.15fr 1fr;gap:4.3%;align-items:center}
+.risk-figure{background:#fbfcff;border-radius:13px;border:1px solid #dbe4f1;overflow:hidden;min-width:0}
+.risk-figure svg{display:block;width:100%;height:auto;font-size:16px;font-weight:570;fill:inherit;stroke:none}
+.risk-figure .from-a,.risk-figure .from-b{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:4;stroke:var(--guided)}
+.risk-figure .from-b{stroke:var(--base)}
+.risk-figure .discarded{stroke-width:3;stroke-dasharray:6 6}
+.risk-figure .pt-a{fill:var(--guided);stroke:white;stroke-width:2.5}
+.risk-figure figcaption{border-top:1px solid var(--line);padding:10px 17px;background:white}
+.risk-frame{display:none}
+[data-view="0"] .r0,[data-view="1"] .r1,[data-view="2"] .r2,[data-view="3"] .r3{display:inline}
+[data-view="3"] .r2 .from-a{opacity:.58}
+.risk-reading p{margin:10px 0 0}
+.risk-reading a{margin-top:7px}
+.method-title{margin:48px 0 23px}
+@media(min-width:901px){
+  #risk-model{min-height:320px}
+  .risk-reading{padding-block:12px}
+}
+@media(max-width:900px){
+  .risk-controls button{font-size:.88rem;padding:5px 10px}
+  .chart-grid h4{min-height:3em}
+  .risk-controls button{min-height:39px}
+  #risk-model{grid-template-columns:1fr 1fr;gap:25px}
+  .risk-figure svg{font-size:18px}
+  .risk-figure figcaption{font-size:.77rem;padding:8px 12px}
+  #design .en-tag{display:none}
+}
+@media(max-width:760px){
+  .chart-grid,#risk-model{display:flex;flex-direction:column;align-items:stretch;gap:24px}
+  .chart-grid{padding-top:19px}
+  .chart-grid:before{content:none}
+  .chart-grid h4{min-height:0}
+  .chart-grid figure+figure{border-top:1px solid var(--line);padding-top:20px}
+  .chart-grid .axis-end{margin-bottom:7px}
+  .chart-grid .axis-top{margin-top:9px}
+  .series-controls{gap:19px}
+  .series-controls button{font-size:.9rem}
+  .study-bar{margin-bottom:10px;align-items:start;flex-direction:column;gap:8px}
+  .risk-controls{width:100%}
+  .risk-controls button{flex:1;padding:5px 0;font-size:clamp(.78rem,3.65vw,.95rem)}
+  .study-plots,.risk-study,.method-title{margin-top:32px}
+  .risk-reading{min-height:210px}
+  #risk-model{gap:18px}
+  .risk-figure svg{font-size:18px}
+  .risk-figure figcaption{font-size:.75rem}
+  .metric-note summary{font-size:.96rem}
+  .method-title{margin-bottom:16px}
+}
+@media(prefers-reduced-motion:reduce){.plot .baseline,.plot .conditioned{transition:none}}

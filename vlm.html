@@ -11,11 +11,11 @@
   <meta property="og:url" content="https://nostayup.github.io/vlm.html">
   <title>VLM 跨图序列化识别 · Erlong Li</title>
   <link rel="icon" href="mark.svg?v=3">
-  <link rel="stylesheet" href="site.css?v=5">
+  <link rel="stylesheet" href="site.css?v=7">
   <script src="scene.js?v=3" defer></script>
   <script src="pipeline.js?v=3" defer></script>
-  <script src="cloud.js?v=6" defer></script>
-  <script src="site.js?v=4" defer></script>
+  <script src="cloud.js?v=7" defer></script>
+  <script src="site.js?v=7" defer></script>
 </head>
 <body class="case">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -44,8 +44,8 @@
       <a href="index.html#projects" data-en="Portfolio">项目集</a>
       <a href="#method" data-en="Architecture">系统架构</a>
       <a href="#walkthrough" data-en="Inference">推理动画</a>
+      <a href="#design" data-en="Fusion study">融合实验</a>
       <a href="#sequence" data-en="Output">输出序列</a>
-      <a href="#design" data-en="Design">设计取舍</a>
       <a href="#demos" data-en="Demos">效果演示</a>
     </nav>
     <div class="utilities"><a class="profile" href="https://github.com/nostayup" target="_blank" rel="noopener noreferrer" aria-label="GitHub · nostayup" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" style="stroke:none;fill:currentColor"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.58.11.79-.25.79-.56v-2.18c-3.23.71-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.74-1.55-2.58-.29-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.81 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.6.24 2.78.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.45-2.72 5.43-5.31 5.72.42.36.79 1.07.79 2.16v3.2c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg></a>
@@ -59,7 +59,7 @@
   <section id="intro" class="wrap case-title">
     <div class="eyebrow">Vision–Language Models <span>/</span> 2026 H1</div>
     <div class="paper-head"><h1 data-en="Sequential recognition with VLMs">VLM 跨图序列化识别</h1><a class="cta main" href="#walkthrough"><svg><use href="#play"/></svg><span data-en="Play walkthrough">播放推理动画</span></a></div>
-    <p data-en="How can a model continue a contour across images without copying a mistake? I designed the prompt, training pairs and inference pipeline around that question, and tested it on road boundaries.">一条轮廓跨过多张图，模型怎样接着画？我把邻图的识别结果压缩成少量交点，让 VLM 从当前图像生成坐标序列，再用几何约束判断哪些结果可以传给下一张图。</p>
+    <p data-en="A neighboring image can clarify an occluded contour or pass along a mistake. I trained a VLM to continue from a few intersection points and designed elevation checks, geometric validation and retries without points to contain errors.">邻图能补全被遮挡的边界，也能把一次误判传给后面每张图。我用少量交点传递上下文，训练 VLM 从交点续写坐标序列，再用高程筛选、几何校验和无提示重推限制错误传播。</p>
   </section>
   <section class="wrap" id="method" aria-label="系统架构与推理实例" data-label="Architecture and inference examples">
     <figure class="paper-picture">
@@ -177,6 +177,184 @@
       </div>
     </div>
   </section>
+  <section class="wrap section decisions" id="design">
+    <div class="section-heading"><h2><span data-en="When does an ">邻图也会出错，</span><span data-en="unreliable neighbor help?">融合为什么还有用？</span></h2><span class="en-tag">Fusion study</span></div>
+    <p class="study-lead" data-en="A curb hidden at the edge of B may be easier to infer near the center of A, with context on both sides. But one wrong hint can spoil a correct prediction and spread to later tiles. Fusion helps overall only if it fixes more errors than it introduces.">同一段路缘，在图 B 边缘被车挡住，在图 A 中部却能看到前后的走势。但一个错误提示也可能带偏原本正确的图 B，再传给下一张图。只有纠正的错误多于新引入的错误，融合才有净收益。</p>
+    <div class="study-plots" id="experiment">
+      <div class="study-bar">
+        <h3><span class="fig-no">Fig. 03</span><span data-en="With and without point prompts">交点提示对照实验</span></h3>
+        <div class="series-controls" role="group" aria-label="显示或隐藏两张图中的实验曲线" data-label="Show or hide a series on both charts">
+          <button class="baseline" data-series="base" aria-pressed="true"><i></i><span data-en="Single image">仅当前图</span></button>
+          <button class="conditioned" data-series="guided" aria-pressed="true"><i></i><span data-en="With points">加入邻图交点</span></button>
+        </div>
+      </div>
+      <div class="chart-grid">
+        <figure>
+          <h4 data-en="Lower training loss with points">加入交点后，训练损失更低</h4>
+          <div class="axis-top" data-en="Training loss ↑">训练损失 ↑</div>
+          <svg class="plot" viewBox="0 0 400 146" role="img" aria-label="在对照训练区间，橙色的带交点曲线始终低于蓝色的单图曲线" data-label="The prompted curve runs below the baseline over the training interval shown.">
+            <path class="guides" d="M0 0H400M0 35H400M0 70H400M0 105H400M80 0V140M160 0V140M240 0V140M320 0V140M400 0V140"/>
+            <path class="axes" d="M0 0V140H400"/>
+            <path class="baseline trace" d="M0 5 L2 17.7 L3.9 27.5 L11.3 46.1 L17.7 54.1 L21.1 56 L25 60.4 L28 62.2 L30.4 61.9 L37.3 66.8 L43.7 68.1 L47.1 72.2 L53 73.3 L55.5 76.5 L63.8 76.8 L71.2 80.8 L73.6 79 L76.1 81.4 L82.9 82 L86.4 84.5 L95.7 84 L99.1 86.9 L105.5 87.9 L109.4 86.3 L112.9 89.6 L116.3 88 L119.3 90.8 L122.2 91.7 L124.7 90.3 L129.6 92 L132 90.7 L142.3 93.5 L145.3 92.5 L150.7 93.4 L152.6 95.1 L155.1 94 L164.9 95.8 L171.8 95.2 L186.5 97.9 L192.9 96.8 L195.8 98.2 L198.3 97.1 L201.2 100.1 L209.1 98.9 L213 100 L216.9 98.7 L222.3 101.2 L229.2 101.4 L232.1 103 L237.5 102.2 L244.4 103.9 L246.9 102.7 L251.3 103 L253.7 104.7 L255.7 104.1 L259.6 111.6 L265.5 114.6 L269.4 111.8 L273.4 115 L280.2 114.1 L284.2 116.3 L287.1 114.9 L294 117 L298.9 115.1 L307.7 117 L315.1 116.1 L320.5 118.4 L322.9 117.1 L332.3 116.8 L342.6 119.2 L351.4 118.1 L354.4 119.2 L357.3 118.3 L367.6 119.2 L370.1 120.6 L387.2 119.8 L392.6 121.4 L398 120.7 L400 122.4"/>
+            <path class="conditioned trace" d="M0 76.7 L2 78.3 L5.4 86.2 L7.9 87.6 L12.8 93 L23.6 99.3 L36.3 100.2 L42.7 105.6 L46.1 107 L48.6 106.4 L51 109.6 L57.4 106.8 L60.4 109.6 L63.3 108.5 L66.3 111.6 L68.7 110.9 L71.2 112.9 L78.5 112.5 L81 114.1 L86.9 115.2 L90.8 114.2 L99.6 116.9 L105 116.1 L109 118.7 L111.4 116.9 L114.4 119.3 L117.3 120.2 L120.2 118.1 L125.2 119.5 L127.1 118.9 L132.5 121.1 L146.3 121.2 L160 123.3 L166.4 122.4 L182.1 124.4 L188 123.8 L190.9 125.5 L193.4 123.8 L195.8 125.3 L198.3 124.5 L200.2 126.1 L206.1 126.7 L212.5 124.7 L228.7 127.5 L232.6 127 L234.6 128.3 L237.1 127.6 L239.5 129.1 L242.5 127.3 L246.4 127.8 L248.8 129.5 L252.3 127.3 L258.7 129.9 L262.6 127.8 L267.5 130 L274.8 129.4 L277.8 131.4 L280.7 129.5 L287.1 131.4 L293.5 129.5 L300.9 132.2 L305.8 132.2 L308.7 130.7 L314.1 133 L316.6 131.6 L323.4 132.6 L326.4 131.2 L331.3 133.1 L340.1 132.8 L343.1 134.1 L350.4 132.4 L353.4 133.9 L360.7 133.1 L363.2 134.6 L369.1 133.2 L372 134.6 L380.4 133.4 L386.3 135 L400 133.8"/>
+          </svg>
+          <div class="axis-end" data-en="Training steps →">训练步数 →</div>
+          <figcaption data-en="Across the shared training interval, the model assigns more probability to the target sequence on average when it sees the intersections.">对齐训练步数后，带交点的曲线持续低于单图基线。提示给出了接缝的位置，模型更容易预测目标坐标序列。</figcaption>
+        </figure>
+        <figure>
+          <h4 data-en="Mean confidence rises, with overlap">序列置信度均值右移，两组仍有重叠</h4>
+          <div class="axis-top" data-en="Probability density ↑">概率密度 ↑</div>
+          <svg class="plot density" viewBox="0 0 400 146" role="img" aria-label="单图与加入邻图交点的置信度分布部分重叠，橙色均值线在蓝色均值线右侧" data-label="The two distributions overlap. The mean of the prompted distribution is farther right.">
+            <path class="guides" d="M0 0H400M0 35H400M0 70H400M0 105H400M80 0V140M160 0V140M240 0V140M320 0V140M400 0V140"/>
+            <path id="single-density" class="baseline shade" d="M0 140 L16.2 140 L19.5 139.8 L21.9 139.3 L34.9 135.9 L37.3 135.1 L38.9 134.4 L41.4 133 L43.8 131.5 L46.2 129.7 L47.9 128.3 L50.3 126 L51.9 124.3 L56 119.3 L57.6 117 L60 113.3 L61.7 110.6 L64.1 106.3 L65.7 103.2 L67.3 99.9 L71.4 91.1 L76.3 79.6 L81.9 65.2 L86 54.8 L90.1 44.6 L92.5 38.8 L94.1 35.1 L95.7 31.6 L98.2 26.7 L99.8 23.6 L102.2 19.5 L104.7 15.9 L107.1 12.9 L108.7 11.2 L110.3 9.9 L112.8 8.4 L115.2 7.4 L117.6 7.1 L120.1 7.5 L121.7 8 L123.3 8.8 L126.6 10.9 L129.8 13.8 L132.3 16.4 L134.7 19.2 L137.9 23.2 L145.2 32.5 L150.1 37.9 L155 43.9 L156.6 45.7 L159 48 L163.1 51.3 L167.1 54.1 L172.8 57.2 L176.1 58.6 L188.2 63.2 L193.1 65.3 L197.2 67.3 L201.2 69.8 L206.1 73.2 L211 77 L215.8 81.3 L221.5 86.7 L228.8 93.4 L233.7 97.7 L236.9 100.3 L241 103.2 L244.2 105.4 L248.3 107.6 L254 110.4 L274.2 118.7 L285.6 124 L293.7 128.1 L302.6 132 L308.3 134.2 L312.4 135.5 L316.4 136.6 L322.1 137.8 L326.2 138.4 L335.1 139.2 L340 140 L400 140"/>
+            <path id="prompt-density" class="conditioned shade" d="M0 140 L8.9 140 L14.6 139.3 L24.3 138.9 L29.2 138.3 L34.9 137.2 L41.4 135.4 L47.1 133.3 L49.5 132.1 L51.9 130.8 L56 128.3 L58.4 126.7 L60.9 124.8 L62.5 123.4 L65.7 120.5 L68.2 118.1 L70.6 115.5 L72.2 113.7 L74.6 110.7 L77.9 106.5 L81.9 100.9 L86 95 L93.3 83.6 L100.6 72 L104.7 65.8 L106.3 63.3 L109.5 58.6 L111.2 56.4 L113.6 53.3 L116 50.4 L120.1 46.1 L121.7 44.6 L124.9 41.9 L127.4 40.2 L129 39.2 L131.4 38 L133.9 37.2 L135.5 36.8 L137.1 36.5 L140.4 36.3 L142 36.3 L143.6 36.5 L146.9 37.2 L150.9 38.5 L153.3 39.5 L155 40.3 L161.5 44 L176.1 53.5 L182.6 57.4 L189.9 61.5 L192.3 62.6 L196.3 64.3 L202.8 66.8 L207.7 68.3 L218.3 71.1 L223.1 72.2 L229.6 73.9 L236.9 75.9 L241 77.3 L245.8 79 L254 82.6 L262.1 86.9 L266.1 89.2 L271.8 92.8 L281.5 99.2 L295.3 108.5 L303.4 113.8 L309.1 117.3 L319.7 123.4 L331 128.9 L334.3 130.4 L340 132.5 L347.3 134.8 L349.7 135.4 L355.4 136.7 L359.4 137.5 L366.7 138.5 L371.6 139 L375.7 139.2 L381.3 139.3 L387.8 140 L400 140"/>
+            <path class="axes" d="M0 0V140H400"/>
+            <g class="baseline"><path class="mean" d="M152.5 0V140"/><circle cx="152.5" cy="2" r="3.1"/></g>
+            <g class="conditioned"><path class="mean" d="M181 0V140"/><circle cx="181" cy="2" r="3.1"/></g>
+          </svg>
+          <div class="axis-end" data-en="Sequence confidence →">序列置信度 →</div>
+          <figcaption data-en="Dashed lines mark the means. Confidence is higher on average with prompts, but the distributions overlap. A confident sequence can still trace the wrong curb.">虚线表示各组均值。加入交点后，模型对生成的序列整体更有把握。两组分布仍有重叠，模型也可能很自信地画错一条线。</figcaption>
+        </figure>
+      </div>
+      <p class="study-source" data-en="Traced from the project’s original plots without numeric scales. Loss covers the common interval after the initial steep decline. The right-hand plot uses kernel density estimates.">按项目原始实验图重绘，隐去数值刻度。损失曲线截取初期陡降后的共同训练区间，置信度分布采用核密度估计。</p>
+      <details class="metric-note">
+        <summary><span data-en="What does confidence measure?">序列置信度是怎么算的？它能证明什么？</span><svg><use href="#plus"/></svg></summary>
+        <div>
+          <p data-en="For inference, I take the geometric mean of the probabilities of generated single-digit tokens. These include coordinates and other numeric fields. Working in log space accounts for sequence length.">推理时，我取生成序列中单个数字 token 的概率，先在对数空间求均值，再取指数，得到几何平均值。它覆盖坐标和其他数字字段，避免直接连乘让长序列天然吃亏。</p>
+          <code>C = exp( meanᵢ log p(dᵢ | I, P, y<sub>&lt;i</sub>) )</code>
+          <p data-en="I is the image, P the prompt, and y the preceding output. A higher probability for digit dᵢ does not establish that the predicted point is closer to the true contour.">I 是图像，P 是提示，y 是已生成的前缀，dᵢ 是当前数字。模型给某个数字更高的概率，不代表对应的点就更靠近真实边界。</p>
+          <p data-en="To test net geometric gains, compare both outputs against the same labels and tolerance. Count corrected cases and newly introduced errors separately, especially on later tiles after a bad prompt. The plots above measure training loss and confidence only.">要测几何净收益，可以用同一批标注和同一误差容限，逐例比较单图与融合结果。分别统计由错变对、由对变错的样本，再追踪错误提示对后续图块的影响。上图只展示损失和置信度两项对照。</p>
+        </div>
+      </details>
+    </div>
+    <div id="risk" class="risk-study">
+      <div class="study-bar">
+        <h3><span class="fig-no">Fig. 04</span><span data-en="Where does the error stop?">一个错点会传多远？</span></h3>
+        <div class="risk-controls" role="group" aria-label="交点传递过程示意" data-label="Inspect a point handoff">
+          <button data-risk="0" aria-pressed="true" data-en="Handoff">传交点</button>
+          <button data-risk="1" aria-pressed="false" data-en="Training">扰动训练</button>
+          <button data-risk="2" aria-pressed="false" data-en="Bad point">错点干扰</button>
+          <button data-risk="3" aria-pressed="false" data-en="Retry">回退重推</button>
+        </div>
+      </div>
+      <div id="risk-model" data-view="0">
+        <figure class="risk-figure">
+          <svg viewBox="0 0 534 267" role="img" aria-label="两图重叠示意。图 B 的左边缘落在图 A 中部，橙色为邻图，蓝色为当前图" data-label="Tile B begins at the center of tile A. Orange is A's estimate, blue is B's.">
+            <defs>
+              <pattern id="study-grid" width="17" height="17" patternUnits="userSpaceOnUse">
+                <circle cx="1.5" cy="1.5" r="1" fill="#bfcee1"/>
+              </pattern>
+            </defs>
+            <rect x="26" y="42" width="480" height="182" rx="3" fill="url(#study-grid)"/>
+            <rect x="186" y="42" width="160" height="182" fill="#E7EEFB" opacity=".66"/>
+            <g stroke-width="1.55">
+              <rect x="26" y="42" width="320" height="182" rx="3" stroke="#e49755" fill="#ffaf3708"/>
+              <rect x="186" y="42" width="320" height="182" rx="3" stroke="#6996ec" fill="#2062ef06"/>
+            </g>
+            <text x="26" y="28" fill="#ab4f09" data-en="Neighbor A">邻图 A</text>
+            <text x="506" y="28" text-anchor="end" fill="#154fc7" data-en="Current B">当前图 B</text>
+            <path d="M26 175C79 174 126 162 186 132S304 86 346 92S433 145 506 114" stroke="#5e7189" stroke-width="14" opacity=".12" fill="none"/>
+            <path d="M26 175C79 174 126 162 186 132S304 86 346 92S433 145 506 114" stroke="#7e8b9f" stroke-width="1.6" stroke-dasharray="4 5" fill="none"/>
+            <path d="M186 42V225" stroke="#406399" stroke-dasharray="4 4" stroke-width="1.6"/>
+            <g fill="#344d74" text-anchor="middle"><text x="186" y="249" data-en="Center of A · Left edge of B">A 的中部 · B 的左边框</text></g>
+            <g class="risk-frame r0">
+              <path class="from-a" d="M26 175C79 174 126 162 186 132"/>
+              <path class="from-a discarded" d="M186 132C230 111 276 112 346 145"/>
+              <path class="from-b" d="M186 132C246 102 304 86 346 92S433 145 506 114"/>
+              <circle class="pt-a" cx="186" cy="132" r="7"/>
+              <text x="158" y="119" fill="#ad520c">P</text>
+              <text x="355" y="77" fill="#174ec3" data-en="B continues">B 续画</text>
+              <text x="215" y="175" fill="#ac500c" data-en="Drift at A’s edge">A 边缘漂移</text>
+            </g>
+            <g class="risk-frame r1">
+              <path class="from-a" d="M26 175C79 174 126 185 186 159"/>
+              <path class="from-b" d="M186 159L260 102L346 92L420 120L506 114"/>
+              <path d="M186 132L260 102" fill="none" stroke-width="2" stroke="#8390a8" stroke-dasharray="4 4"/>
+              <circle cx="186" cy="132" r="5" fill="#8898ad"/>
+              <circle class="pt-a" cx="186" cy="159" r="7"/>
+              <path d="M169 132H162V159H169" stroke="#a1550c" stroke-width="1.6" fill="none"/>
+              <text x="152" y="150" text-anchor="end" fill="#9b500f">Δy</text>
+              <text x="192" y="122" fill="#616f83">P</text>
+              <text x="197" y="181" fill="#a14f13">P′</text>
+              <g fill="#1855ed"><circle cx="260" cy="102" r="4.5"/><circle cx="346" cy="92" r="4.5"/><circle cx="420" cy="120" r="4.5"/>
+                <text x="260" y="87">Q₁</text><text x="355" y="77">Q₂</text><text x="420" y="105">Q₃</text></g>
+              <text x="216" y="200" fill="#435473" data-en="Shift magnified">位移放大示意</text>
+            </g>
+            <g class="risk-frame r2 r3">
+              <path class="from-a" d="M26 175C93 173 131 185 186 191"/>
+              <path class="from-b" d="M186 132C246 102 304 86 346 92S433 145 506 114"/>
+              <circle cx="186" cy="132" fill="#1d5cff" r="6.5" stroke="white" stroke-width="2.5"/>
+              <text x="158" y="124" fill="#1449bf">Q</text>
+            </g>
+            <g class="risk-frame r2">
+              <circle class="pt-a" cx="186" cy="191" r="7"/>
+              <path d="M199 191H215V132H199" stroke="#c24649" stroke-width="2.2" fill="none"/>
+              <text x="161" y="210" fill="#ad520c">P</text>
+              <text x="222" y="165" fill="#b33543" data-en="Large gap">超出容差</text>
+            </g>
+            <g class="risk-frame r3">
+              <path class="from-a" d="M186 191Q264 195 346 181"/>
+              <path d="M179 184L193 198M179 198L193 184" stroke="#b53640" stroke-width="3.6"/>
+              <text x="195" y="171" fill="#ac500c" data-en="Crop undone">恢复原线段</text>
+              <text x="225" y="76" fill="#174ec3" data-en="B alone">B 单图重推</text>
+            </g>
+          </svg>
+          <figcaption><span data-en="Mechanism illustration">机制示意</span><span data-en="Gray band = curb">灰带表示图像中的路缘</span></figcaption>
+        </figure>
+        <div class="risk-reading" aria-live="polite">
+          <div>
+            <h4 data-en="Keep the join, leave the shape to B">只传起点，弯道怎么走由当前图决定</h4>
+            <p data-en="A’s estimate drifts near its right edge, where the curb in B is clear. Passing the whole line could carry that error into B. With a half-width stride, B starts at the center of A. I take the intersection P there and let B predict the remaining coordinates.">图 A 的预测在右侧逐渐偏离路缘，图 B 在这里却看得很清楚。照搬整条线，反而会把错带进来。两图横向错开半幅，B 的左边框正好经过 A 中部。我只传交点 P，让模型根据图 B 生成后续坐标。</p>
+            <code>P ∈ ∂B ∩ L<sub>A</sub></code>
+          </div>
+          <div hidden>
+            <h4 data-en="Change the prompt and training target together">提示动了，监督信号也要跟着动</h4>
+            <p data-en="If the label never changes, the model can learn to ignore P. During supervised fine-tuning I perturb the endpoint by up to four pixels and update its target token sequence. Larger shifts could tilt an entire two-point line, corrupting the label.">提示改变、标注不变，模型就可能学会忽略提示。我在监督微调时对端点施加不超过 4 像素的扰动，同步改写目标序列的对应坐标。幅度必须小，只有两个端点的直线，动一端就会改变整条线的方向。</p>
+            <code>P → P′ &nbsp; [P′, Q₁, Q₂, Q₃, …]</code>
+          </div>
+          <div hidden>
+            <h4 data-en="Check each prompt against the output">交点错了，接缝能暴露问题</h4>
+            <p data-en="A prediction can form a valid closed loop and still miss P. For each prompt I measure the distance to the nearest real contour endpoint Q. A gap beyond tolerance flags the tile for repair. An incorrect but consistent join can still slip through.">即使预测轮廓自身闭合，也可能接不上图 A。我逐个检查提示点 P 到最近实体边界端点 Q 的距离（E 为端点集合）。超出容差就标记待修复。如果模型恰好照着错误提示画，单靠接缝检查仍可能漏检。</p>
+            <code>d(P) = min<sub>Q ∈ E</sub> ‖P − Q‖₂</code>
+          </div>
+          <div hidden>
+            <h4 data-en="Undo a bad crop and try B alone">先恢复邻图，再让当前图独立判断</h4>
+            <p data-en="In this severe mismatch the system restores the clipped segment. A prompted tile needing repair beyond a corner gets four new predictions without points. The system filters these by geometry before writing back the retry.">示例中偏差严重，系统恢复该错点关联的邻图线段。当前图带提示、需要修复且问题不局限在边角时，移除全部交点，保留图像和指令做四向重推。重推结果经几何筛选后写回。</p>
+            <a class="demo-link" href="#retry" data-en="Watch the retry sequence ↗">查看异常回退动画 ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <h3 class="method-title" data-en="Implementation details">训练与推理细节</h3>
+    <div class="method-layout">
+      <div class="steps">
+        <div class="step" id="prompt">
+          <h3><button aria-expanded="true" aria-controls="explain-0" data-step="0"><svg><use href="#node"/></svg><span data-en="Which intersections can be used?">怎样选出可用的邻图交点？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-0" hidden><p data-en="Sample elevations on a grid in the overlap. From accepted neighbors on the same surface, intersect only physical contours with the tile frame, excluding artificial crop edges. Transform intersections to local coordinates, round and deduplicate in order, then send them with the combined intensity and height image.">先在重叠区按网格采样高程，筛出共享路面的邻图。只读取已采纳的实体边界，排除图块裁剪产生的虚拟边。把交点变换到当前图坐标系后取整、按原顺序去重，再与强度和高度合成图一起送入 VLM。</p></div>
+        </div>
+        <div class="step" id="training">
+          <h3><button aria-expanded="false" aria-controls="explain-1" data-step="1"><svg><use href="#tune"/></svg><span data-en="How do prompts affect the target?">怎样让模型真正使用提示？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-1" hidden><p data-en="I pair the same image with two prompts. In one pair, both the prompt and target endpoint are P. In the other, both become P′ while the remaining vertices stay fixed. This makes endpoint following observable. Token loss does not directly measure spatial displacement.">我用同一张图构造两组训练对。原样本的提示和目标端点都是 P，扰动样本的两处都改成 P′，其余顶点保持不变。这样可以直接检查模型的输出端点是否随提示移动。坐标按 token 预测，训练损失无法直接衡量端点在图上偏了多远。</p></div>
+        </div>
+        <div class="step" id="orientations">
+          <h3><button aria-expanded="false" aria-controls="explain-2" data-step="2"><svg><use href="#rotate"/></svg><span data-en="How are four candidates ranked?">四个方向的结果怎么选？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-2" hidden><p data-en="Rotate the image and points together and map the predictions back. Reject broken loops, self-intersections and overlapping regions. Sample both contours at equal arc lengths and test the maximum distance to the opposite contour in both directions. Multiple regions require one-to-one matching. Shape groups and area guide the final choice.">图像和交点同步旋转，输出再映回原图。剔除不闭合、自交或不同面相互覆盖的候选。对两个闭环分别等弧长采样，计算采样点到对方轮廓的距离，比较双向最大偏差。多面还须逐一匹配。最后结合相似分组与面积选取结果。</p></div>
+        </div>
+        <div class="step" id="rollback">
+          <h3><button aria-expanded="false" aria-controls="explain-3" data-step="3"><svg><use href="#layers"/></svg><span data-en="What happens when a prompt fails?">提示出错时怎样限制影响？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-3" hidden><p data-en="Rejecting the current tile undoes its provisional crops. Severe individual misses can restore just the affected lines. A prompted tile flagged for repair beyond a corner runs again without points. Geometry filters apply to the retry. The system does not choose whichever pass reports higher confidence.">当前图未被采纳时，撤回这次对邻图的裁剪。个别交点严重失配时，可以仅恢复对应线段。需要修复且带有交点、并非纯边角的图块会移除全部交点重新推理。系统对重推结果重新做几何筛选，不按前后两次的置信度择高。</p></div>
+        </div>
+      </div>
+      <figure class="visual" id="visual">
+        <div class="visual-frame">
+          <button class="zoom" id="inspect" aria-label="放大方法配图" data-label="Enlarge figure"><svg><use href="#expand"/></svg></button>
+          <img id="method-image" loading="lazy" src="handoff.webp" alt="邻图边界与当前图块的两个交点">
+          <canvas id="training-demo" width="1100" height="620" hidden role="img"></canvas>
+        </div>
+        <figcaption id="visual-actions"></figcaption>
+      </figure>
+    </div>
+  </section>
   <section class="wrap section sequence" id="sequence">
     <div class="section-heading"><h2 data-en="From coordinates to a closed contour">从坐标序列到闭合轮廓</h2><span class="en-tag">Structured output</span></div>
     <p class="sequence-intro" data-en="I represent a region as an ordered chain of segments. Each segment stores an id, a type, a sequence of coordinates in geometry and the next segment’s id. Follow next_id to trace the loop and check each join.">我把一个面拆成多段边界。每段用 id 标识，用 type 区分类别，geometry 保存有序坐标，next_id 指向下一段。沿着指针依次连接，就能检查端点是否重合、轮廓能否闭合。</p>
@@ -194,37 +372,6 @@
         <pre id="code-example" aria-live="polite"></pre>
         <button id="next-segment"></button>
       </div>
-    </div>
-  </section>
-  <section class="wrap section decisions" id="design">
-    <div class="section-heading"><h2 data-en="Design decisions">设计取舍</h2><span class="en-tag">Design Decisions</span></div>
-    <div class="method-layout">
-      <div class="steps">
-        <div class="step" id="prompt">
-          <h3><button aria-expanded="true" aria-controls="explain-0" data-step="0"><svg><use href="#node"/></svg><span data-en="Why pass points instead of lines?">为什么只传交点，不传整条线？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-0" hidden><p data-en="I intersect accepted contours with the current tile boundary, transform the points into local coordinates and round and deduplicate them in order. The VLM sees one combined intensity and height image. The points anchor the seams, leaving the rest to the image.">邻图边缘的预测常受遮挡影响。我截取已采纳轮廓与当前图块边界的交点，转到当前图坐标系，取整后按原顺序去重。VLM 每次只看一张强度与高度合成图，交点约束接缝，后续形状由图像决定。</p></div>
-        </div>
-        <div class="step" id="training">
-          <h3><button aria-expanded="false" aria-controls="explain-1" data-step="1"><svg><use href="#tune"/></svg><span data-en="How do prompts affect the target?">怎样让模型真正使用提示？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-1" hidden><p data-en="If the target stays constant as the prompt changes, the model can learn to ignore it. I perturb an endpoint slightly and change the corresponding coordinate in the target sequence. Switch views to compare the pairs.">如果改变提示，训练目标却完全不动，模型就可能学会忽略提示。我对端点做小幅扰动，同步改写目标序列中的对应坐标。切换示意图，可对比提示和目标的变化。</p></div>
-        </div>
-        <div class="step" id="orientations">
-          <h3><button aria-expanded="false" aria-controls="explain-2" data-step="2"><svg><use href="#rotate"/></svg><span data-en="How are four candidates ranked?">四个方向的结果怎么选？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-2" hidden><p data-en="I map the four predictions back, reject broken rings, self-intersections and overlapping regions, then sample each outline at equal arc lengths. Distances to the other outline in both directions determine shape agreement. Grouping and area inform selection.">图像与提示点同步旋转，四次预测再映回同一坐标系。先排除端点断开、自交或面间重叠的候选，再沿闭环等距采样，双向比较采样点到另一条边界的距离。最后结合相似分组和面积选取结果。</p></div>
-        </div>
-        <div class="step" id="rollback">
-          <h3><button aria-expanded="false" aria-controls="explain-3" data-step="3"><svg><use href="#layers"/></svg><span data-en="What happens when a prompt fails?">提示出错时怎样限制影响？</span><svg><use href="#plus"/></svg></button></h3>
-          <div class="explain" id="explain-3" hidden><p data-en="Neighbor crops are provisional. The system can undo just those tied to missed prompts. When a prompted result needs repair and involves the image center, all four orientations run again without point prompts. A separate batch repair stage is part of the design.">邻图裁剪先暂存。若只有部分交点无法匹配，系统可以单独撤销对应线段的裁剪。若带提示的结果需要修复且涉及图像中心，系统保留图像和指令，去掉坐标提示后再做四向推理。架构图中的二阶段批量修复属于设计分支。</p></div>
-        </div>
-      </div>
-      <figure class="visual" id="visual">
-        <div class="visual-frame">
-          <button class="zoom" id="inspect" aria-label="放大方法配图" data-label="Enlarge figure"><svg><use href="#expand"/></svg></button>
-          <img id="method-image" loading="lazy" src="handoff.webp" alt="邻图边界与当前图块的两个交点">
-          <canvas id="training-demo" width="1100" height="620" hidden role="img"></canvas>
-        </div>
-        <figcaption id="visual-actions"></figcaption>
-      </figure>
     </div>
   </section>
   <section class="wrap section demos" id="demos" aria-labelledby="demo-heading">

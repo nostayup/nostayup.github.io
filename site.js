@@ -415,3 +415,25 @@ language.onclick=()=>{
 };
 renderLanguage();
 if(isCase)openDecision();
+
+// The same visibility choice applies to loss and to confidence density.
+if(isCase && one('#experiment')){
+  const plot=one('#experiment'),switches=all('[data-series]');
+  const showSeries=(b,on)=>{
+    b.setAttribute('aria-pressed',String(on));
+    plot.classList.toggle('off-'+b.dataset.series,!on);
+  };
+  switches.forEach((b,i)=>b.onclick=()=>{
+    const shown=b.getAttribute('aria-pressed')==='true';
+    showSeries(b,!shown);
+    if(shown)showSeries(switches[1-i],true);
+  });
+  const states=all('[data-risk]'),model=one('#risk-model'),notes=all('.risk-reading>div');
+  states.forEach((b,i)=>b.onclick=()=>{
+    model.dataset.view=i;
+    states.forEach((control,j)=>{
+      control.setAttribute('aria-pressed',String(i===j));
+      notes[j].hidden=i!==j;
+    });
+  });
+}

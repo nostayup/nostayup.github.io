@@ -5,15 +5,15 @@
 const mint='#45f7ce', blue='#64bcff', gold='#ffc65c';
 const copy=[
   [
-    ['同一段路，两张图都看得见','路缘有一段看不清。把大图切成两张小图后，黄框里的路段两张都有。找一找两张图里的同一个白箭头。','Two images share a stretch of road','Large scans are split into overlapping images. Find the same white arrow in the yellow area of both tiles. The curb alongside it is hard to see.'],
+    ['同一段路，两张图都看得见','路边停着几辆车，遮住了部分路缘，周围的点云也很模糊。切图后，黄框里的白箭头在两张图里各出现一次。','Two images share a stretch of road','Parked vehicles obscure the curb and scatter the returns. Once the scan splits into two tiles, find the same white arrow inside both yellow bands.'],
     ['各自识别，画出了两条线','模型每次只看一张图。路缘模糊的地方，图 A 沿外缘画，图 B 选了更靠里的线。两图叠回去，白箭头重合了，边界却错开了。','Two predictions for one curb','The model sees one image at a time. A traces the outer curb. B picks a line farther in. When the images overlap, the arrows match but the contours do not.'],
     ['让图 B 接着图 A 画','新算法把图 A 的边界与图 B 的左边框交会的位置标成黄点。把这两个点的坐标和图 B 一起给视觉语言模型（VLM），它就有了起点。','Give B a starting point','The two yellow points mark where A’s accepted contours cross the edge of B. The VLM receives those coordinates together with image B and continues the contours.'],
     ['先检查接缝，再传给下一张图','回看白箭头旁的那段路缘，两次预测接成了一条线。系统还会检查端点与轮廓形状，确认后再把结果传下去。','Check the seam before moving on','Look beside the same arrow. The two predictions form a single contour. The system checks endpoints and shape before passing the result on.']
   ],[
-    ['两条路交叉，边界该接在哪一层？','黄色是双向高架，蓝色是地面路网。绿箭头沿地面行驶，经过桥下，再绕过右侧的两个回转弯。','Which road does a contour belong to?','Yellow marks the two-way bridge. Blue outlines the road beneath it. The green arrows follow traffic along the ground and around both turns.'],
-    ['俯视重叠，侧面分开','只有左侧横跨主路的一段架高。转到侧面，能看到车辆从桥下通过，右侧回转弯始终在地面。','One crossing, two levels','Only the span over the main road is elevated. A side view shows the clearance underneath. Both turns on the right stay at ground level.'],
-    ['用高程筛掉跨层提示','先比较相邻图块重叠区的高程。白点来自桥面邻图，VLM 沿桥面续写边界，桥下轮廓单独处理。','Filter prompts by elevation','Compare elevation in the overlap. White prompts from the bridge guide the model on the deck, while the lower road is traced separately.'],
-    ['分层识别，保留地面连通关系','桥上和桥下的序列在交叉处各自贯通。右侧的回转弯沿地面轮廓接回主路，分流口保持敞开。','Keep the correct connections','The contours stay separate at the crossing. On the right the return bends connect to the ground road, with open entries and exits.']
+    ['从平面识别到三维分层','桥面和地面投影到同一位置，却不能接在一起。先看完整点云，再跟随黄色窗口，看模型如何逐块画出地面边界。','From flat images to 3D','The bridge and the road below overlap in plan view. Watch the yellow window move across the point cloud as the ground contours appear one tile at a time.'],
+    ['先判断两块图是否共享路面','系统在图块重叠区采样，对比数字高程模型（DEM）中的高度。只有足够多的采样点高度相近，两块图才可能共享提示。','Which tiles share a surface?','Compare samples from the digital elevation models (DEMs) in the overlap. Enough locations must agree in height before two tiles can share prompts.'],
+    ['高架只接收同层交点','将高度和反射强度一起输入 VLM。白点来自同一桥面，金色边界沿高架延伸。下方蓝线即使在俯视图里相交，也不参与这次续画。','Continue on the deck','The VLM sees height and intensity together. White points from the same deck guide the gold contours. Blue lines on the road below supply no prompts here.'],
+    ['侧面看，两层各自连通','蓝色地面道路从桥下穿过。金色高架越过主路，落地后才接到右侧路网。同一套坐标序列生成方法可以逐层复用。','Two continuous levels','The blue road passes below the bridge. Gold contours connect to the right-hand network only at the landing. The same sequence generator works on each level.']
   ]
 ];
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -155,7 +155,7 @@ function buildModel(scene){
   }
   // Missing returns are coherent patches in world coordinates. The observation
   // stays fixed when switching between the two inference results.
-  const spots=[[148,-16,21,5],[177,-16,17,5],[219,-17,11,5],[272,-17,23,4],
+  const spots=[[148,-16,21,5],[177,-16,17,5],[213,-17,22,9],[235,-17,25,8.4],[249,-16,14,7],[272,-17,23,4],
     [120,17,15,3.6],[169,15,12,6],[203,17,19,5],[249,16,31,4],[307,17,11,4]];
   function loss(x,y){
     if(scene||Math.abs(y)>34)return 0;
@@ -173,9 +173,10 @@ function buildModel(scene){
       const bands=.07*Math.sin(y*1.23+x*.022)+.06*Math.sin(x*.51+y*.14);
       const missing=fade*(.79+.15*Math.cos(1.2*x))+.05+.13*clamp(1-edge/2.1);
       if(random()<missing)return;
-      const z=noise()*(.13+fade*.75)+.04*Math.sin(.35*x);
+      const z=noise()*(.13+fade*1.65)+.04*Math.sin(.35*x);
       const intensity=(.44+random()*.58+bands)*(.96-fade*.46);
-      grain(x,y,z,[99,118,133],intensity,.94,1);
+      const jitter=fade*fade;
+      grain(x+jitter*noise()*3.8,y+jitter*noise()*5.6,z,[99,118,133],intensity,.94,1);
       if(random()<.022)grain(x,y,z+.09,steel,.86,.8,1);
     });
   }
@@ -188,13 +189,13 @@ function buildModel(scene){
       const dx=(y-py)/d,dy=(px-x)/d;
       const obscure=loss(x,y);
       const weak=obscure*.84+.12+.16*Math.sin(s*.32)+.13*Math.sin(.18*s);
-      if(random()>weak){
+      if(random()>weak&&obscure<.97){
         grain(x+noise()*.39,y+noise()*.39,.31+noise()*.34,silver,.88,1.07,1);
         grain(x+noise()*.28,y+noise()*.28,.1,white,.74,.9,1);
       }
-      const spread=(1+1.2*Math.sin(.13*s)**2)*(1.3+2.7*obscure);
+      const spread=(1+1.2*Math.sin(.13*s)**2)*(1.3+6.7*obscure);
       for(let j=0;j<5;j++){
-        if(random()<obscure*.49)continue;
+        if(random()<obscure*.8)continue;
         const r=noise()*spread;
         grain(x+r*dx+noise()*.35,y+r*dy+noise()*.32,random()**3*(1.6+obscure),
           random()<.14?silver:concrete,.54+random()*.5,.83,1);
@@ -261,11 +262,45 @@ function buildModel(scene){
     }
     // Uneven returns, stopped cars, shadows and objects near the curb.
     for(const [cx,cy,a] of [[128,-15,.05],[147,15.6,-.15],[185,-15.2,0],[218,15.4,-.09],[270,-15.6,0],[293,15.5,-.2],[394,-14,0],[246,13,.06],[326,70,1.55],[24,60,2.19]])vehicle([cx,cy],a);
+    // Place the cause of the occlusion in the same world coordinates as
+    // the returns. Roof, glazing and body stay registered in both crops.
+    function parked(x,y,a,L,W,H,body,van=false){
+      const c=Math.cos(a),s=Math.sin(a);
+      const sample=(u,v,z,tint,k=1)=>{
+        const j=noise()*.13,h=noise()*.14;
+        grain(x+c*u-s*v+j,y+s*u+c*v+h,z+noise()*.14,tint,k,1.03,1);
+      };
+      for(let u=-L/2;u<L/2;u+=.24){
+        const t=u/L+.5, glass=van?t>.14&&t<.23:(t>.16&&t<.32||t>.73&&t<.86);
+        const roof=van?H*(.49+.51*smooth(t,.11,.23)):H*(.48+.52*smooth(t,.14,.34)*(1-smooth(t,.73,.9)));
+        for(let v=-W*.5;v<W*.5;v+=.23){
+          if(random()<.06)continue;
+          const side=Math.abs(v)>.395*W;
+          const tint=side||t<.04||t>.96?steel:glass?[64,93,120]:body;
+          sample(u,v,roof-(side?.25:0),tint,van&&t>.26&&Math.sin(u*4)>.5?.75:1.02);
+        }
+        for(const side of [-1,1])for(let z=.25;z<roof;z+=.27){
+          sample(u,side*W*.5,z,z>H*.53&&(!van||t<.27)?[55,89,121]:body,.73);
+        }
+      }
+      for(const side of [-1,1])for(let v=-W*.5;v<W*.5;v+=.3)
+        for(let z=.3;z<H*(side===1&&van?.94:.46);z+=.32)sample(side*L*.5,v,z,body,.76);
+    }
+    parked(205.5,-14.6,-.07,8.6,3.7,2.8,[156,193,218]);
+    parked(218.2,-14.4,.025,12.9,4.45,4.8,[230,237,241],true);
+    parked(242.4,-14.9,-.095,9.4,3.65,2.95,[183,210,225]);
+    // Diffuse, fragmented reflections outside the vehicle silhouettes.
+    for(let k=0;k<940;k++){
+      const x=194+random()*73,y=-18.1+noise()*12+1.6*Math.sin(x*.26);
+      if(random()<.58&&x>209&&x<249)continue;
+      grain(x,y,random()**2*3.4,steel,.21+random()*.36,.78+random()*.39,1);
+    }
     for(const [x,y] of [[174,19],[181,20],[144,-20],[153,-19],[237,21],[249,21],[278,-19],[295,-21],[122,20],[198,-18]]){
       for(let i=0;i<3;i++)verge(x+i*3.2,y+noise()*4,2+random()*4,2+random()*5);
     }
     for(const sign of [-1,1])for(let x=6;x<409;x+=2+random()*9){
       const y=sign*(19+random()*9);
+      if(sign===-1&&x>199&&x<258)continue;
       if(Math.abs(x-fork(y))<17||sign===1&&Math.abs(x-332)<18)continue;
       if(random()<.64)verge(x,y,2+random()*4,2+random()*5);
       if(random()<.16)grove(x,y+sign*4,7+random()*10);
@@ -344,13 +379,6 @@ function buildModel(scene){
     lane([[landing,axis(landing)],[766,755],[897,741],[1023,727],[1142,714]],false,[229,218,184]);
     lane([[544,917],[589,914],[658,910],[728,909]],true,silver);
     lane([[677,562],[725,608],[764,650],[815,686]],true,silver);
-    // Green trajectories continue through the two right turns and along
-    // the northbound through lane. No guide crosses a splitter island.
-    const flow=[
-      route([[385,1183],[428,1079],[459,1007],[482,931],[488,866],[482,798],[480,721],[487,663],[509,599],[548,515],[580,428],[606,337],[641,213],[664,120],[677,33]]),
-      route([[543,569],[565,558],[591,551],[624,551],[662,564],[694,591],[712,622],[717,651],[710,686],[694,709],[670,732],[643,751]]),
-      route([[639,786],[727,777],[810,768],[886,763],[925,767],[960,789],[977,819],[980,849],[969,881],[942,904],[900,915],[816,912],[729,902],[658,900],[580,898],[534,893],[508,881]])
-    ];
     for(const path of ground){
       for(let i=6;i<path.length;i+=11+Math.floor(random()*15)){
         const [x,y]=path[i];
@@ -381,11 +409,26 @@ function buildModel(scene){
     const deck=x=>ref(x,axis(x),height(x));
     const high=bridge(linear(491,t=>deck(mix(start,landing,t))));
     for(const x of [0,106,214,321,405,535])pier(...deck(x),.111,.994,10.87);
-    const rails=[
-      linear(190,t=>{const x=mix(598,-65,t);return ref(x,axis(x)-15,height(x)+.83)}),
-      linear(190,t=>{const x=mix(-65,602,t);return ref(x,axis(x)+15,height(x)+.83)})
-    ];
-    paths.push(ground,high,flow,rails);
+    // Each ground sample belongs to its first covering crop. Partition
+    // continuous polylines at patch edges, never connect separate runs.
+    const windows=[[-7,83],[90,83],[187,83],[187,-14],[90,-14],[-7,-14],[90,-111],[90,-208]];
+    const fragments=windows.map(()=>[]);
+    for(const path of ground){
+      const ids=path.map(([x,y])=>windows.findIndex(([u,v])=>Math.abs(x-u)<=97&&Math.abs(y-v)<=97));
+      let start=0;
+      while(start<ids.length){
+        const id=ids[start];
+        let end=start+1;
+        while(end<ids.length&&ids[end]===id)end++;
+        if(id>=0){
+          const segment=path.slice(start?start-1:0,end+(end<ids.length?1:0));
+          if(ids[end]<id||id===0)segment.reverse();
+          fragments[id].push(segment);
+        }
+        start=end;
+      }
+    }
+    paths.push(ground,high,windows,fragments);
   }
   return {data:new Float32Array(raw),color:new Uint32Array(colors),masks,paths};
 }
@@ -394,13 +437,16 @@ function buildModel(scene){
 function camera(scene,time){
   // [time, target X, target Y, target Z, yaw, elevation, horizontal span]
   const keys=scene?[
-    [0,1,-1,7,.04,.43,296],[5.5,1,-1,7,.04,.43,296],
-    [9.5,20,-14,5,0,1.34,364],[11,20,-14,5,0,1.34,364],
-    [15.8,1,0,8,-.195,.206,222],[18,1,0,8,-.195,.206,222],
-    [21,-7,0,10,-.36,.51,208],[24.5,-7,0,10,-.36,.51,208],
-    [27,12,-3,8,-.34,.53,255],[33,1,-1,7,.04,.43,296],[36,1,-1,7,.04,.43,296]
+    [0,1,-1,7,.04,.43,296],[3.9,1,-1,7,.04,.43,296],
+    [5.8,37,35,3,.01,.68,382],[8,90,32,3,0,.83,442],
+    [10,104,2,3,0,1.04,467],[12,65,-9,3,0,1.06,467],
+    [14.4,30,-46,3,0,.91,495],[16.6,22,-87,3,0,.61,510],
+    [18,4,-32,6,.02,.45,389],[20,-66,3,9,-.085,.58,352],
+    [23.1,-38,1,10,-.16,.61,282],[26,8,-1,7,-.23,.57,281],
+    [27.4,8,-1,7,-.23,.57,281],[30,1,0,8,-.195,.206,222],
+    [31.6,1,0,8,-.195,.206,222],[35,1,-1,7,.04,.43,296],[36,1,-1,7,.04,.43,296]
   ]:[
-    [0,201,-1,1,-.25,.92,426],[1.3,201,-1,1,-.25,.92,426],
+    [0,228,-6,1,-.18,.84,151],[1.85,228,-6,1,-.18,.84,151],
     [4,230,0,0,0,Math.PI/2,384],[14.55,230,0,0,0,Math.PI/2,384],
     [16.5,230,-6,0,0,Math.PI/2,141],[20.8,230,-6,0,0,Math.PI/2,141],
     [23,242,-2,0,0,1.38,212],[27.5,303,9,1,-.17,1.0,227],
@@ -639,9 +685,9 @@ function renderer(canvas,scene,offline=false){
           landmark();
           if(time<9){
             const k=settings.pose?1:smooth(time,.15,.75)*(1-smooth(time,3.3,4));
-            const ring=linear(80,u=>[230+28*Math.cos(tau*u),-16.8+7.2*Math.sin(tau*u),.65]);
+            const ring=linear(80,u=>[227+30*Math.cos(tau*u),-15.2+7.2*Math.sin(tau*u),.65]);
             line(ring,gold,1.22,k,true);
-            if(k>.36&&labels)tag([230,-24,.6],en?'Missing curb':'路缘缺失',gold,-1.3,-3.8);
+            if(k>.36&&labels)tag([227,-22.4,.6],en?'Vehicles obscure curb':'车辆遮挡',gold,-1.3,-3.8);
           }else if(time<18){
             if(settings.pose){
               // Manual comparison retains the surrounding predictions.
@@ -686,63 +732,61 @@ function renderer(canvas,scene,offline=false){
           }
         }
       }else{
-        const [ground,high,flow,rails]=paths;
-        const both=mode===0;
-        const prompts=time>=18&&time<27&&both;
-        // Arrows follow lane tangents in the actual road plane. Space them
-        // by arclength and omit any hidden by the deck in the current view.
-        const arrowsAt=[];
-        function arrows(path,tint,gap,ratio=1){
-          let d=0,next=gap*(.08+(time*.113)%1);
-          for(let i=1;i<path.length;i++){
-            const p=path[i],q=path[i-1];
-            d+=Math.hypot(p[0]-q[0],p[1]-q[1]);
-            if(d<next)continue;
-            next+=gap;
-            const [x,y]=project(p);
-            if(x<0||x>w||y<0||y>h)continue;
-            const size=unit*ratio*(offline?1.16:.82);
-            if(both&&tint!==gold&&p[0]<55&&Math.abs(p[1]+p[0]*.112)<19)continue;
-            if(both&&tint!==gold){
-              const r=Math.ceil(size*10),idx=Math.floor(y)*w+Math.floor(x);
-              if(deckMask[idx]||deckMask[idx+w*r]||deckMask[idx-w*r])continue;
-            }
-            if(tint!==gold&&arrowsAt.some(a=>Math.hypot(x-a[0],y-a[1])<size*21))continue;
-            arrowsAt.push([x,y]);
-            const [u,v]=project(path[Math.max(0,i-6)]);
-            ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(y-v,x-u));
-            const r=Math.min(1,scale*gap/(size*28),tint===gold?Math.max(.6,scale*sb*1.12/size):1);
-            ctx.scale(size*r,size*r);ctx.fillStyle=tint;ctx.strokeStyle='#021321d4';ctx.lineWidth=.95;
-            ctx.beginPath();ctx.moveTo(9,0);ctx.lineTo(1,-4.1);ctx.lineTo(2,-1.42);
-            ctx.lineTo(-9,-1.24);ctx.lineTo(-9,1.24);ctx.lineTo(2,1.42);ctx.lineTo(1,4.1);
-            ctx.closePath();ctx.stroke();ctx.fill();ctx.restore();
-          }
-        }
+        const [ground,high,windows,fragments]=paths;
+        const both=mode===0,groundEnd=17.6;
+        // The point cloud is complete throughout. Only inferred contours
+        // accumulate, clipped at the edge of each successive input tile.
         if(mode!==1){
-          ground.forEach(p=>line(p,blue,1.62,both ? .96 : .78,false,both));
-          if(!prompts&&(mode===2||time<13.5||time>30))
-            flow.forEach((p,i)=>arrows(p,'#5cf39c',i===1?24:33));
+          if(!both||time>=groundEnd){
+            ground.forEach(p=>line(p,blue,1.7,.98,false,both));
+          }else if(time>=4){
+            const phase=(time-4)*windows.length/(groundEnd-4);
+            const active=Math.floor(phase),u=phase-active;
+            const [x,y]=windows[active];
+            const fade=smooth(u,0,.12)*(1-smooth(u,.77,1));
+            tile([[x-97,y-97,.4],[x+97,y-97,.4],[x+97,y+97,.4],[x-97,y+97,.4]],fade*.84);
+            for(let j=0;j<=active;j++){
+              for(const p of fragments[j]){
+                const f=j===active?smooth(u,.12,.87):1;
+                line(f===1?p:p.slice(0,Math.ceil(f*p.length)),blue,1.7,.98,false,true);
+              }
+            }
+          }
         }
         if(mode!==2){
-          const seam=306,stop=Math.round(mix(seam,high[0].length-1,smooth(time,19.6,26)));
-          for(const p of high){
-            if(!prompts)line(p,gold,2.05);
-            else{
-              line(p,gold,1.05,.56,true);
-              line(p.slice(0,stop+1),gold,2.18);
-              pin(p[seam],4+.36*Math.sin(time*2.6),'#fff');
+          if(!both||time>=27){
+            high.forEach(p=>line(p,gold,2.02));
+          }else if(time>=18){
+            const phase=(time-18)/3;
+            const active=Math.floor(phase),u=phase-active;
+            const cuts=[0,306,459,491],a=cuts[active],b=cuts[active+1];
+            const f=smooth(u,.14,.88),last=Math.round(mix(a,b,f));
+            const fade=smooth(u,0,.13)*(1-smooth(u,.78,1));
+            // Measure the crop on the elevated surface. Its perimeter
+            // follows the descent to ground, even from a low side view.
+            const start=Math.max(0,a-153);
+            const lip=(j,side)=>{
+              const [x,y,z]=high[side][j];
+              return [x,y+(side?-1:1)*12,z+.14];
+            };
+            const outline=[];
+            for(let j=start;j<b;j+=6)outline.push(lip(j,0));
+            outline.push(lip(b,0),lip(b,1));
+            for(let j=b;j>start;j-=6)outline.push(lip(j,1));
+            outline.push(lip(start,1),lip(start,0));
+            line(outline,gold,.93,.62*fade,true);
+            for(const p of high){
+              line(p.slice(0,last+1),gold,2.02);
+              if(active&&u<.9)pin(p[a-153],3.4,'#f4f9ff');
             }
+            if(labels&&active&&u<.9)tag(high[1][a-153],en?'Same deck':'同层交点','#f4f9ff',1.8,-3.3);
           }
-          if(prompts)line(high.map(p=>p[seam]),'#fff',1.1,.97,true);
-          if(mode===1||both&&!prompts&&(time<14.3||time>29.5))
-            rails.forEach(p=>arrows(p,gold,36,.97));
         }
         if(labels){
-          if(mode===2)tag([2,1,1],en?'Ground traffic':'地面车流','#5cf39c',-2.4,-2.85);
+          if(mode===2)tag([2,1,1],en?'Ground road':'地面道路',blue,-2.4,-2.85);
           if(mode===1)tag(high[1][303],en?'Two-way deck':'双向高架',gold,1.75,-3.4);
-          if(both){
-            if(prompts)tag(high[1][306],en?'Same level':'同层交点','#fff',1.85,-3.5);
-            else tag(high[1][337],en?'Elevated span':'双向高架',gold,-1.65,-3.6);
+          if(both&&time>=27){
+            tag(high[1][337],en?'Elevated span':'双向高架',gold,-1.65,-3.6);
             tag([3,25,1],en?'Ground road':'地面道路',blue,-4.5,2.96);
           }
         }
@@ -778,7 +822,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   const views=[
     ['查看点云输入','隐藏预测边界，观察路面标线和路缘在点云中的形状。打开「标注」即可对照预测结果。','Inspect the input','Study the markings and curbs in the point cloud. Turn on Overlays to compare the predictions.'],
     ['高架 · 双向通行','桥面的两条边界贯穿交叉区域。下方的弯道不能为这条序列提供交点提示。','Upper deck','The two bridge contours continue across the span. The curved road below cannot supply prompts for this sequence.'],
-    ['地面 · 两处回转弯','沿绿箭头观察车行方向。右侧两个回转弯、纵向主路与高架落地点以东的道路都在同一层。','Ground · Return bends','Green arrows show traffic. Both bends, the vertical road and the eastern approach are all at ground level.']
+    ['地面 · 两处回转弯','右侧两个回转弯、纵向主路与高架落地点以东的道路都在同一层。','Ground · Return bends','Both bends, the vertical road and the eastern approach are all at ground level.']
   ];
   function draw(){
     const idx=step();
@@ -787,7 +831,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
     const selected=mode;
     if(key!==rendered){
       const [zh,note,eng,detail]=!show?views[0]:input?
-        ['这段路缘看不清','黄圈内的路边点云稀疏。切换到「旧结果」看两次识别的分歧，或点「重看错位过程」看两张图分别怎样画线。','A gap in the curb','The yellow ring marks sparse points. Choose Before to see the conflicting contours, or Replay split to follow both images.']:
+        ['这段路缘看不清','黄圈内的车辆挡住了路缘，路边点云稀疏。切换到「旧结果」看两次识别的分歧，或点「重看错位过程」看两张图分别怎样画线。','A gap in the curb','Parked cars hide the curb in the yellow ring. Choose Before to see the conflicting contours, or Replay split to follow both images.']:
         mode>0?views[mode]:copy[scene][idx];
       levels.forEach(b=>press(b,+b.dataset.layer===selected));
       compare.forEach((b,i)=>press(b,show&&i===(idx===0?0:idx===1?1:2)));
@@ -872,9 +916,9 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   }
   angles.forEach(b=>b.onclick=()=>{
     const v=b.dataset.angle;
-    if(scene&&v==='side'){time=16;mode=0;show=true}
+    if(scene&&v==='side'){time=30;mode=0;show=true}
     pose=camera(scene,time);playing=false;view=v;
-    if(v==='side')pose=scene?camera(1,16):[202,0,3,-.23,.24,385];
+    if(v==='side')pose=scene?camera(1,30):[202,0,3,-.23,.24,385];
     if(v==='plan'){
       pose=scene?[35,-17,6,0,Math.PI/2,405]:[204,0,0,0,Math.PI/2,454];
       if(scene&&mode===2)pose=[79,-21,0,0,Math.PI/2,336];
@@ -890,7 +934,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   levels.forEach(b=>b.onclick=()=>{
     playing=false;mode=+b.dataset.layer;show=true;
     if(view==='plan')pose=mode===2?[79,-21,0,0,Math.PI/2,336]:mode===1?[-64,0,4,0,Math.PI/2,290]:[35,-17,6,0,Math.PI/2,405];
-    else if(view==='side')pose=camera(1,16);
+    else if(view==='side')pose=camera(1,30);
     else if(mode===1)pose=[-64,0,5,-.31,.59,282];
     else pose=mode===2?[83,-17,0,-.12,1,310]:camera(1,0);
     sync();
@@ -912,7 +956,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   function skip(to){
     reset();time=Math.max(0,Math.min(36,to));playing=false;sync();
   }
-  const keyframe=i=>scene?[1,16,22,34][i]:[7.6,17,23.5,35][i];
+  const keyframe=i=>scene?[2,12,23,30][i]:[7.6,17,23.5,35][i];
   q('#cloud-prev').onclick=()=>skip(keyframe(step()-1));
   q('#cloud-next').onclick=()=>skip(keyframe(step()+1));
   play.onclick=()=>{
