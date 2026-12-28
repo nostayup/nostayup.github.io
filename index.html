@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080b0e">
+  <meta name="description" content="Erlong Li 的个人研究主页。探索如何利用视觉语言模型和三维高程信息，从鸟瞰点云中提取连续的道路边界。">
+  <meta property="og:title" content="Erlong Li · 道路边界感知">
+  <meta property="og:description" content="从鸟瞰点云到矢量路网，探索视觉语言模型如何衔接道路边界。">
+  <meta property="og:image" content="https://nostayup.github.io/hero.webp">
+  <meta property="og:url" content="https://nostayup.github.io/">
+  <title>道路边界感知 · Erlong Li</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5-10-5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.9c0-1.3 1.4-2.1 2.5-1.45l12 7.1a1.68 1.68 0 0 1 0 2.9l-12 7.1C7.4 21.2 6 20.4 6 19.1Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3.5 9V3.5H9m6 0h5.5V9m0 6v5.5H15m-6 0H3.5V15"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16m-8-8v16"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5Zm10 5v10l-10 5L2 17V7m10 5v10M7 4.5l10 5m-10 0 10-5M7 9.5v10m10-10v10"/></symbol>
+  <symbol id="node" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.6"/><circle cx="19" cy="6" r="2.6"/><path d="M7.6 18C16 18 8 6 16.4 6"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 0-16.5-4L3 10m0 0V4m0 6h6m-6 3a9 9 0 0 0 16.5 4l1.5-3m0 0v6m0-6h-6"/></symbol>
+</svg>
+<a class="skip" href="#overview" data-en="Skip to project">跳到正文</a>
+<header class="topbar">
+  <div class="wrap bar">
+    <a class="logo" href="#overview"><img src="mark.svg" width="37" height="31" alt="">Erlong Li</a>
+    <nav id="nav" aria-label="网站导航" data-label="Main navigation">
+      <a href="#overview" aria-current="location" data-en="Overview">项目概览</a>
+      <a href="#demos" data-en="Demos">效果演示</a>
+      <a href="#method" data-en="Method">技术方法</a>
+
+      <a href="#about" data-en="About me">关于我</a>
+    </nav>
+    <div class="utilities"><a class="profile" href="https://github.com/nostayup" target="_blank" rel="noopener noreferrer" aria-label="GitHub · nostayup" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" style="stroke:none;fill:currentColor"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.58.11.79-.25.79-.56v-2.18c-3.23.71-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.74-1.55-2.58-.29-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.81 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.6.24 2.78.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.45-2.72 5.43-5.31 5.72.42.36.79 1.07.79 2.16v3.2c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg></a>
+      <button id="language" aria-label="Switch to English" title="English"><svg><use href="#globe"/></svg><span>EN</span></button>
+      <button class="mobile" id="menu" aria-label="导航菜单" data-label="Navigation menu" aria-controls="nav" aria-expanded="false"><i></i><i></i></button>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="hero" id="overview" aria-labelledby="title">
+    <div class="art">
+      <picture>
+        <source media="(max-width:640px)" srcset="hero-mobile.webp">
+        <img src="hero.webp" width="1536" height="1024" fetchpriority="high" alt="立交桥点云示意，青绿色和蓝色线条分别标出两层道路的边界。" data-alt="An illustration of an interchange. Mint and blue lines trace the road edges at different heights.">
+      </picture>
+    </div>
+    <div class="wrap hero-content">
+      <div class="hero-text">
+        <div class="kicker">Featured Project<span class="slash">/</span><span class="period">2026 H1</span></div>
+        <h1 id="title" data-en="Road Boundary Perception">道路边界感知</h1>
+        <p class="summary" data-en="I use vision-language models to trace road edges across bird’s-eye views, keeping boundaries connected through occlusions and separating roads at different heights.">用视觉语言模型逐块提取鸟瞰点云中的道路边界，在遮挡处衔接轮廓，区分立交桥的上下层。</p>
+        <div class="actions">
+          <button class="cta main" data-open="junction"><svg><use href="#play"/></svg><span data-en="Watch demo">观看演示</span></button>
+          <a href="#method" class="cta"><svg><use href="#layers"/></svg><span data-en="Explore method">技术方法</span></a>
+        </div>
+      </div>
+    </div>
+    <div class="art-tools">
+      <span class="legend"><i></i><span data-en="Upper road">上层道路</span></span>
+      <span class="legend lower"><i></i><span data-en="Lower road">下层道路</span></span>
+      <button data-open="hero"><span data-en="Illustration">点云示意</span><svg><use href="#expand"/></svg></button>
+    </div>
+  </section>
+  <section class="wrap section demos" id="demos" aria-labelledby="demo-heading">
+    <div class="section-heading"><h2 id="demo-heading" data-en="Demos">效果演示</h2><span class="en-tag">Demos</span></div>
+    <div class="gallery">
+      <button class="example" data-open="junction">
+        <span class="shot junction"><img src="handoff.webp" width="973" height="610" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:14</span></span>
+        <span class="example-name" data-en="Tracing past an occlusion">遮挡路段的边界衔接</span>
+        <span class="detail" data-en="Follow the green lines from one junction to the next.">沿着绿色边界线，观察模型如何从一个路口接到下一个路口。</span>
+      </button>
+      <button class="example" data-open="ramp">
+        <span class="shot ramp"><img src="ramp.jpg" width="960" height="540" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:24</span></span>
+        <span class="example-name" data-en="Separating a ramp from the main road">立交匝道的分层推理</span>
+        <span class="detail" data-en="Watch each new tile add to the contours of the main road and ramps.">跟随黄色窗口，查看主路和弯曲匝道的轮廓如何逐块成形。</span>
+      </button>
+      <button class="example" data-open="april">
+        <span class="shot network"><img src="april.webp" width="1433" height="1546" alt=""><span class="media-icon"><svg><use href="#expand"/></svg></span><span class="duration" data-en="Map">大图</span></span>
+        <span class="example-name" data-en="A full map tile">整幅路网的矢量边界</span>
+        <span class="detail" data-en="Zoom in on junctions, curves and the gaps between individual contours.">放大查看街区、弯道和交叉口，检查相邻线段的衔接。</span>
+      </button>
+    </div>
+  </section>
+  <section class="wrap section" id="method" aria-labelledby="method-heading">
+    <div class="section-heading"><h2 id="method-heading" data-en="Method">技术方法</h2><span class="en-tag">Method</span></div>
+    <div class="method-layout">
+      <div class="steps">
+        <div class="step">
+          <h3><button aria-expanded="true" aria-controls="explain-0" data-step="0"><svg><use href="#grid"/></svg><span data-en="Find roads on the same level">用高程区分上下层道路</span><svg><use href="#minus"/></svg></button></h3>
+          <div class="explain" id="explain-0"><p data-en="A bridge and the road below can overlap in a top-down view. I sample elevation on a grid in each tile and compare heights where tiles overlap. The model can then follow tiles that share a road surface.">桥面和桥下道路在俯视图里交叉，实际却不相连。我在每张图上按网格采样高程，比较重叠区域的高度，再沿着共享同一路面的图块安排推理顺序。</p></div>
+        </div>
+        <div class="step">
+          <h3><button aria-expanded="false" aria-controls="explain-1" data-step="1"><svg><use href="#node"/></svg><span data-en="Pass boundary points between tiles">用交点提示下一张图</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-1" hidden><p data-en="The existing contour meets the next tile at a few points. I pass their coordinates to the vision-language model, leaving it free to trace the rest of the road from the new image. For training, I shift endpoints slightly and adjust the labels to match.">已有边界与下一张图的边缘相交，交点就成了模型的坐标提示。只传交点，后续走向交给当前图像来决定。训练时，我对端点做小幅扰动，并同步调整标注，让模型学会跟随提示。</p></div>
+        </div>
+        <div class="step">
+          <h3><button aria-expanded="false" aria-controls="explain-2" data-step="2"><svg><use href="#rotate"/></svg><span data-en="Check the contour in four orientations">从四个方向核对轮廓</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-2" hidden><p data-en="I rotate the image and prompt points together, run inference in four orientations, and transform the contours back to one coordinate system. I compare their shapes and check the seam. If a prompt fails to line up, the model can retry without it.">把图像和提示点一起旋转，分别推理四次。将轮廓转回原坐标系后，比较几何形状，检查边界能否接上提示点。部分接缝异常时，系统会撤回裁剪，或去掉提示重新推理。</p></div>
+        </div>
+      </div>
+      <figure class="visual" id="visual">
+        <div class="visual-frame">
+          <button class="zoom" id="inspect" aria-label="放大方法配图" data-label="Enlarge figure"><svg><use href="#expand"/></svg></button>
+          <img id="method-image" loading="lazy" src="height.webp" alt="两层道路及各自的图块范围">
+        </div>
+        <figcaption id="visual-actions"></figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="wrap section about" id="about" aria-labelledby="about-heading">
+    <div class="section-heading"><h2 id="about-heading" data-en="About me">关于我</h2><span class="en-tag">About</span></div>
+    <div class="bio">
+      <h3>Erlong Li</h3>
+      <p data-en="I study road perception and automated mapping for autonomous driving. My work combines point clouds, elevation data and vision-language models. I’m interested in how a model can carry geometric information across images without passing an error down the road.">我关注自动驾驶中的道路感知与地图自动化，研究如何结合点云、高程数据和视觉语言模型，提取可用于制图的道路边界。我尤其关心模型怎样借助相邻图块的线索，同时避免把错误传给下一张图。</p>
+      <a href="https://github.com/nostayup" class="github-text" target="_blank" rel="noopener noreferrer">GitHub &nbsp;·&nbsp; @nostayup</a>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><span>© 2026 Erlong Li</span><a href="#overview" data-en="Back to top">回到顶部</a></div></footer>
+<dialog id="viewer" aria-labelledby="viewer-title" aria-describedby="caption">
+  <div class="viewer-head"><h3 id="viewer-title"></h3><button autofocus id="dismiss" aria-label="关闭" data-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div class="stage" id="stage"></div>
+  <div class="viewer-foot"><p id="caption"></p><div class="zoom-controls"><button id="less" aria-label="缩小" data-label="Zoom out"><svg><use href="#minus"/></svg></button><button id="reset" aria-label="还原" data-label="Reset zoom">100%</button><button id="more" aria-label="放大" data-label="Zoom in"><svg><use href="#plus"/></svg></button></div></div>
+</dialog>
+</body>
+</html>
