@@ -11,10 +11,11 @@
   <meta property="og:url" content="https://nostayup.github.io/vlm.html">
   <title>VLM 跨图序列化识别 · Erlong Li</title>
   <link rel="icon" href="mark.svg?v=3">
-  <link rel="stylesheet" href="site.css?v=3">
+  <link rel="stylesheet" href="site.css?v=4">
   <script src="scene.js?v=3" defer></script>
   <script src="pipeline.js?v=3" defer></script>
-  <script src="site.js?v=3" defer></script>
+  <script src="cloud.js?v=4" defer></script>
+  <script src="site.js?v=4" defer></script>
 </head>
 <body class="case">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -77,22 +78,65 @@
       </div>
       <figcaption><span data-en="Select a colored module to inspect its inputs and outputs.">点选彩色模块可放大查看。</span><button data-open="model" data-en="Inspect VLM tokens ↗">查看 VLM 细节 ↗</button></figcaption>
     </figure>
-    <figure class="clip-figure">
-      <div class="figure-head">
-        <h2><span class="fig-no">Fig. 02</span><span data-en="Inference in action">推理实录</span></h2>
-        <button id="watch-link"><svg><use href="#play"/></svg><span data-en="Walkthrough">逐步推演</span></button>
+    <figure id="cloud" aria-labelledby="cloud-heading">
+      <span id="overpass"></span>
+      <div id="cloud-shell">
+        <div class="figure-head">
+          <h2 id="cloud-heading"><span class="fig-no">Fig. 02</span><span data-en="3D inference demo">三维点云推演</span></h2>
+          <button id="cloud-enlarge" aria-haspopup="dialog"><svg><use href="#expand"/></svg><span data-en="Expand 3D">放大演示</span></button>
+        </div>
+        <div class="cloud-screen">
+          <div class="cloud-stage">
+            <canvas id="cloud-map" tabindex="0" role="img" aria-describedby="cloud-tip">3D</canvas>
+            <div class="cloud-controls">
+              <div class="cloud-set">
+                <button data-angle="orbit" aria-pressed="true" data-en="3D">三维</button>
+                <button data-angle="plan" aria-pressed="false" data-en="Top">俯视</button>
+                <button data-angle="side" aria-pressed="false" data-en="Side">侧视</button>
+              </div>
+              <div class="cloud-set">
+                <button id="cloud-out" aria-label="缩小场景" data-label="Zoom out"><svg><use href="#minus"/></svg></button>
+                <button id="cloud-in" aria-label="放大场景" data-label="Zoom in"><svg><use href="#plus"/></svg></button>
+                <button id="cloud-home" aria-label="还原场景" data-label="Reset view"><svg><use href="#repeat"/></svg></button>
+              </div>
+            </div>
+            <div class="cloud-bottom">
+              <span id="cloud-tip" data-en="Drag to rotate">拖动旋转</span>
+              <button id="cloud-trace" aria-pressed="true"><svg><use href="#node"/></svg><span data-en="Contours">边界线</span></button>
+            </div>
+          </div>
+          <div class="cloud-transport">
+            <button id="cloud-play"><svg><use href="#play"/></svg></button>
+            <input id="cloud-range" type="range" min="0" max="36" value="0" step="0.05" aria-label="三维演示进度" data-label="3D demo timeline">
+            <output id="cloud-time" aria-live="off">00:00 / 00:36</output>
+            <button id="cloud-speed" aria-label="三维演示速度" data-label="3D playback speed">1×</button>
+          </div>
+        </div>
+        <div class="cloud-switch">
+          <button data-scene="0" aria-pressed="true" data-en="Tile handoff">跨图衔接</button>
+          <button data-scene="1" aria-pressed="false" data-en="Overpass">立交分层</button>
+          <div class="cloud-layers" hidden>
+            <button data-layer="0" aria-pressed="true" data-en="Both">双层</button>
+            <button data-layer="1" aria-pressed="false" data-en="Upper">上层</button>
+            <button data-layer="2" aria-pressed="false" data-en="Lower">下层</button>
+          </div>
+        </div>
+        <div class="cloud-reading">
+          <div class="cloud-title">
+            <h3></h3>
+            <div class="cloud-pages">
+              <button id="cloud-prev" aria-label="上一步" data-label="Previous step"><svg viewBox="0 0 24 24"><path d="M14 5 7 12l7 7"/></svg></button>
+              <span id="cloud-step"></span>
+              <button id="cloud-next" aria-label="下一步" data-label="Next step"><svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></svg></button>
+            </div>
+          </div>
+          <p aria-live="polite"></p>
+        </div>
+        <div class="cloud-note">
+          <span data-en="Reconstructed from images · Simulated heights">据二维图像重建 · 高度为示意</span>
+          <button id="cloud-original"><svg><use href="#play"/></svg><span data-en="Recording 0.5×">原始录屏 0.5×</span></button>
+        </div>
       </div>
-      <div class="clip-box">
-        <video id="case-clip" aria-label="跨图推理实录" data-label="Recorded tile inference" src="junction.mp4" poster="junction.jpg" muted loop playsinline controls preload="metadata"></video>
-      </div>
-      <div class="clip-select">
-        <button data-movie="junction" aria-pressed="true" data-en="Across tiles">跨图衔接</button>
-        <button data-movie="ramp" aria-pressed="false" data-en="Overlapping levels">立交分层</button>
-      </div>
-      <figcaption class="clip-essay">
-        <div id="clip-caption" aria-live="polite"><h3></h3><p></p></div>
-        <a id="detail-link" href="#sequence"><span data-en="Explore the output sequence">拆解输出序列</span><span aria-hidden="true">→</span></a>
-      </figcaption>
     </figure>
   </section>
   <section class="wrap" id="walkthrough" aria-label="交互式算法流程" data-label="Interactive inference walkthrough">
@@ -181,12 +225,12 @@
     <div class="section-heading"><h2 id="demo-heading" data-en="Demos">效果演示</h2><span class="en-tag">Demos</span></div>
     <div class="gallery">
       <button class="example" data-open="junction">
-        <span class="shot junction"><img src="handoff.webp" width="973" height="610" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:14</span></span>
+        <span class="shot junction"><img src="handoff.webp" width="973" height="610" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:14 · 0.5×</span></span>
         <span class="example-name" data-en="Tracing past an occlusion">遮挡路段的边界衔接</span>
         <span class="detail" data-en="Follow the green lines from one junction to the next.">沿着绿色边界线，观察模型如何从一个路口接到下一个路口。</span>
       </button>
       <button class="example" data-open="ramp">
-        <span class="shot ramp"><img src="ramp.jpg" width="960" height="540" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:24</span></span>
+        <span class="shot ramp"><img src="ramp.jpg" width="960" height="540" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:24 · 0.5×</span></span>
         <span class="example-name" data-en="Separating a ramp from the main road">立交匝道的分层推理</span>
         <span class="detail" data-en="Watch each new tile add to the contours of the main road and ramps.">跟随黄色窗口，查看主路和弯曲匝道的轮廓如何逐块成形。</span>
       </button>
@@ -200,6 +244,7 @@
   <div class="wrap case-end"><a class="cta" href="index.html#projects"><svg><use href="#squares"/></svg><span data-en="All projects">全部项目</span></a><a class="github-text" href="https://github.com/nostayup" target="_blank" rel="noopener noreferrer">GitHub · @nostayup</a></div>
 </main>
 <footer><div class="wrap"><span>© 2026 Erlong Li</span><a href="#intro" data-en="Back to top">回到顶部</a></div></footer>
+<dialog id="cloud-dialog" aria-labelledby="cloud-heading"></dialog>
 <dialog id="viewer" aria-labelledby="viewer-title" aria-describedby="caption">
   <div class="viewer-head"><h3 id="viewer-title"></h3><button autofocus id="dismiss" aria-label="关闭" data-label="Close"><svg><use href="#close"/></svg></button></div>
   <div class="stage" id="stage"></div>

@@ -201,6 +201,7 @@ function openMedia(name, rotation=0) {
     video.src=item.video;
     video.poster=item.poster;
     video.controls=true; video.playsInline=true; video.muted=true;
+    video.defaultPlaybackRate=.5;video.playbackRate=.5;
     video.setAttribute('aria-label',t(...item.title));
     stage.append(video);
     viewer.showModal();
@@ -266,49 +267,8 @@ for(const item of Object.values(architectureItems)){
 }
 Object.assign(media,architectureItems);
 const diagram=one('#architecture');
-const clip=one('#case-clip');
-const clips={
-  junction:{
-    title:['让交点决定从哪里接续','Anchoring the next contour'],
-    text:['留意黄色窗口经过路口时的两条绿线。每移动一次，系统都从已采纳的轮廓提取交点。模型接收交点坐标，再根据当前图像预测边界如何转弯。','Watch the green lines as the yellow window moves through the junction. Accepted contours supply the next starting points. The current image determines how the boundary turns.']
-  },
-  ramp:{
-    title:['平面相交，空间分层','Crossing in projection, separate in 3D'],
-    text:['看弯曲匝道与直行道路相交的位置。系统先比较重叠区高程，只让同一层的图块共享交点。点云隐去后，可以分别追踪两层轮廓。','Watch where the ramp crosses the through road. The system uses elevation in the overlap to pass prompts between tiles on the same level. Both contours remain visible as the point cloud fades.']
-  }
-};
-let movie='junction', part=0;
-function renderClip(){
-  one('#clip-caption h3').textContent=t(...clips[movie].title);
-  one('#clip-caption p').textContent=t(...clips[movie].text);
-  all('[data-movie]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.movie===movie)));
-  const url=media.architecture.image;
-  if(diagram.getAttribute('src')!==url)diagram.src=url;
-}
-if(isCase){
-  const motionOK=!matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let resume=motionOK, seen=false;
-  function playClip(){
-    if(seen&&!document.hidden&&!viewer.open&&resume)clip.play().catch(()=>{});
-    else if(!clip.paused){resume=true;clip.pause()}
-  }
-  clip.addEventListener('pause',()=>{if(seen&&!document.hidden&&!viewer.open)resume=false});
-  clip.addEventListener('play',()=>resume=true);
-  document.addEventListener('visibilitychange',playClip);
-  new IntersectionObserver(([entry])=>{seen=entry.isIntersecting;playClip()},{threshold:0}).observe(clip);
-  new MutationObserver(playClip).observe(viewer,{attributes:true,attributeFilter:['open']});
-  all('[data-movie]').forEach(button=>button.onclick=()=>{
-    if(button.dataset.movie===movie){clip.currentTime=0;clip.play().catch(()=>{});return}
-    movie=button.dataset.movie;
-    clip.poster=media[movie].poster;clip.src=media[movie].video;
-    renderClip();clip.play().catch(()=>{});
-  });
-  one('#watch-link').onclick=()=>{
-    if(location.hash==='#walkthrough'){
-      one('#walkthrough').scrollIntoView();one('#replay').click();
-    }else location.hash='walkthrough';
-  };
-}
+const cloud=isCase&&window.CloudDemo?window.CloudDemo.mount(openMedia):null;
+let part=0;
 
 // A small synthetic polygon illustrates how segment links work.
 const exampleBoundary = [
@@ -436,7 +396,12 @@ function renderLanguage() {
     if(attribute) el.setAttribute(attribute,t(zh,en));
     else el.textContent=t(zh,en);
   });
-  if(isCase){renderClip();renderSequence();renderMethod();pipeline.localize(english);}
+  if(isCase){
+    const url=media.architecture.image;
+    if(diagram.getAttribute('src')!==url)diagram.src=url;
+    cloud?.localize(english);
+    renderSequence();renderMethod();pipeline.localize(english);
+  }
   else {renderProjects();motionState();}
   markSection();
 }
