@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#06090c">
+  <meta name="description" content="从图像和坐标提示到结构化输出，交互演示 VLM 的跨图推理、结果校验和异常回退。">
+  <meta property="og:title" content="VLM 跨图序列化识别 · Erlong Li">
+  <meta property="og:description" content="从图像和坐标提示到结构化输出，交互演示 VLM 的跨图推理、结果校验和异常回退。">
+  <meta property="og:image" content="https://nostayup.github.io/handoff.webp">
+  <meta property="og:url" content="https://nostayup.github.io/vlm.html">
+  <title>VLM 跨图序列化识别 · Erlong Li</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="site.css?v=2">
+  <script src="scene.js?v=2" defer></script>
+  <script src="pipeline.js?v=2" defer></script>
+  <script src="site.js?v=2" defer></script>
+</head>
+<body class="case">
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 9h18M3 15h18"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5-10-5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.9c0-1.3 1.4-2.1 2.5-1.45l12 7.1a1.68 1.68 0 0 1 0 2.9l-12 7.1C7.4 21.2 6 20.4 6 19.1Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3.5 9V3.5H9m6 0h5.5V9m0 6v5.5H15m-6 0H3.5V15"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M4 12h16m-8-8v16"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7l10-5Zm10 5v10l-10 5L2 17V7m10 5v10M7 4.5l10 5m-10 0 10-5M7 9.5v10m10-10v10"/></symbol>
+  <symbol id="node" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.6"/><circle cx="19" cy="6" r="2.6"/><path d="M7.6 18C16 18 8 6 16.4 6"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 0-16.5-4L3 10m0 0V4m0 6h6m-6 3a9 9 0 0 0 16.5 4l1.5-3m0 0v6m0-6h-6"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 .35 5"/></symbol>
+  <symbol id="squares" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></symbol>
+  <symbol id="lens" viewBox="0 0 24 24"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5m0 6v5a1 1 0 0 1-1 1h-5m-6 0H4a1 1 0 0 1-1-1v-5"/><circle cx="12" cy="12" r="4"/></symbol>
+  <symbol id="terminal" viewBox="0 0 24 24"><path d="m5 6 6 6-6 6m8 0h6"/></symbol>
+  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 6h10m4 0h4M3 12h4m4 0h10M3 18h11m4 0h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+</svg>
+<a class="skip" href="#intro" data-en="Skip to project">跳到正文</a>
+<header class="topbar">
+  <div class="wrap bar">
+    <a class="logo" href="index.html"><img src="mark.svg" width="37" height="31" alt="">Erlong Li</a>
+    <nav id="nav" aria-label="网站导航" data-label="Main navigation">
+      <a href="index.html#projects" data-en="Portfolio">项目集</a>
+      <a href="#method" data-en="Pipeline">算法流程</a>
+      <a href="#design" data-en="Design">设计取舍</a>
+      <a href="#demos" data-en="Demos">效果演示</a>
+    </nav>
+    <div class="utilities"><a class="profile" href="https://github.com/nostayup" target="_blank" rel="noopener noreferrer" aria-label="GitHub · nostayup" title="GitHub"><svg viewBox="0 0 24 24" fill="currentColor" style="stroke:none;fill:currentColor"><path d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.58.11.79-.25.79-.56v-2.18c-3.23.71-3.91-1.36-3.91-1.36-.53-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.16.08 1.78 1.2 1.78 1.2 1.03 1.77 2.72 1.26 3.38.96.1-.75.4-1.26.74-1.55-2.58-.29-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.12-.12-.3-.52-1.48.12-3.08 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.81 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.6.24 2.78.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.45-2.72 5.43-5.31 5.72.42.36.79 1.07.79 2.16v3.2c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg></a>
+      <button id="language" aria-label="Switch to English" title="English"><svg><use href="#globe"/></svg><span>EN</span></button>
+      <button class="mobile" id="menu" aria-label="导航菜单" data-label="Navigation menu" aria-controls="nav" aria-expanded="false"><i></i><i></i></button>
+    </div>
+  </div>
+</header>
+<main>
+
+  <section id="intro" class="wrap case-title">
+    <div class="eyebrow">Vision–Language Models <span>/</span> 2026 H1</div>
+    <h1 data-en="Sequential recognition across images">VLM 跨图序列化识别</h1>
+    <p data-en="How can a model continue a contour across images without copying a mistake? I designed the prompt, training pairs and inference pipeline around that question, and tested it on road boundaries.">相邻图像之间，哪些信息值得保留？在道路边界识别中，我只把交点坐标传给下一张图，让 VLM 生成后续轮廓，再由系统检查两段能否接上。</p>
+  </section>
+  <section class="wrap" id="method" aria-label="交互式算法流程" data-label="Interactive inference walkthrough">
+    <div class="player" id="player">
+      <div class="player-top">
+        <h2><svg><use href="#layers"/></svg><span data-en="Inference walkthrough">推理流程示意</span></h2>
+        <div class="fork">
+          <button data-branch="0" aria-pressed="true" data-en="Matched">正常衔接</button>
+          <button data-branch="1" aria-pressed="false" data-en="Mismatch">提示失配</button>
+        </div>
+      </div>
+      <div class="rail" id="rail">
+        <div id="nodes"></div>
+        <div class="loop" aria-hidden="true"><i></i><span id="return"></span></div>
+      </div>
+      <div class="stage-layout">
+        <div class="scene"><canvas width="1280" height="688" id="scene" role="img"></canvas></div>
+        <div class="reading">
+          <div id="chapter"></div>
+          <h3 id="insight"></h3>
+          <p id="explanation"></p>
+          <div class="payload"><span id="io-label"></span><code id="io"></code></div>
+        </div>
+      </div>
+      <div class="transport">
+        <button id="toggle-play" aria-label="暂停动画"><svg><use href="#pause"/></svg></button>
+        <button id="replay" aria-label="重新播放" data-label="Restart"><svg><use href="#repeat"/></svg></button>
+        <input id="seek" type="range" min="0" step="0.02" max="25" value="0" aria-label="动画进度" data-label="Animation timeline">
+        <output id="time" aria-live="off">00:00 / 00:25</output>
+        <button id="rate" aria-label="播放速度" data-label="Playback speed">1×</button>
+        <button id="fullscreen" aria-label="切换全屏" data-label="Toggle full screen"><svg><use href="#expand"/></svg></button>
+      </div>
+    </div>
+  </section>
+  <section class="wrap section decisions" id="design">
+    <div class="section-heading"><h2 data-en="Design decisions">设计取舍</h2><span class="en-tag">Design Decisions</span></div>
+    <div class="method-layout">
+      <div class="steps">
+        <div class="step" id="prompt">
+          <h3><button aria-expanded="true" aria-controls="explain-0" data-step="0"><svg><use href="#node"/></svg><span data-en="Why pass points instead of lines?">为什么只传交点，不传整条线？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-0" hidden><p data-en="A full line would carry uncertain detail from the edge of another image. I keep only the points where an accepted contour meets the new tile. They anchor the start, while the image determines the rest of the curve.">整条线会把邻图边缘的不确定性也传过来。我只取已采纳轮廓与当前图块边界的交点。交点给出起点，转弯位置和后续形状仍由当前图像决定。</p></div>
+        </div>
+        <div class="step" id="training">
+          <h3><button aria-expanded="false" aria-controls="explain-1" data-step="1"><svg><use href="#tune"/></svg><span data-en="How do prompts affect the target?">怎样让模型真正使用提示？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-1" hidden><p data-en="If the target stays constant as the prompt changes, the model can learn to ignore it. I perturb an endpoint slightly and change the corresponding coordinate in the target sequence. Switch views to compare the pairs.">如果改变提示，训练目标却完全不动，模型就可能学会忽略提示。我对端点做小幅扰动，同步改写目标序列中的对应坐标。切换示意图，可对比提示和目标的变化。</p></div>
+        </div>
+        <div class="step" id="orientations">
+          <h3><button aria-expanded="false" aria-controls="explain-2" data-step="2"><svg><use href="#rotate"/></svg><span data-en="How are four candidates ranked?">四个方向的结果怎么选？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-2" hidden><p data-en="I rotate the image and prompt together, transform predicted coordinates back, compare geometric validity, shape agreement and area, then check whether the endpoints meet the prompt.">图像和提示点一起旋转。推理后，我把四组坐标转回原图，比较候选轮廓的有效性、形状一致性和面积，再检查输出端点与输入交点是否相接。</p></div>
+        </div>
+        <div class="step" id="rollback">
+          <h3><button aria-expanded="false" aria-controls="explain-3" data-step="3"><svg><use href="#layers"/></svg><span data-en="What happens when a prompt fails?">提示出错时怎样限制影响？</span><svg><use href="#plus"/></svg></button></h3>
+          <div class="explain" id="explain-3" hidden><p data-en="Neighbor edits remain provisional. If a result cannot be used, the affected edits can be rolled back. When retry conditions are met, the pipeline runs the image again without coordinate prompts and keeps the result for inspection.">先把邻图裁剪作为暂存修改。若当前结果不可用，撤回对应裁剪。对满足重试条件的图块，移除坐标提示，重新做单图识别，保留结果供后续检查。</p></div>
+        </div>
+      </div>
+      <figure class="visual" id="visual">
+        <div class="visual-frame">
+          <button class="zoom" id="inspect" aria-label="放大方法配图" data-label="Enlarge figure"><svg><use href="#expand"/></svg></button>
+          <img id="method-image" loading="lazy" src="handoff.webp" alt="邻图边界与当前图块的两个交点">
+          <canvas id="training-demo" width="1100" height="620" hidden role="img"></canvas>
+        </div>
+        <figcaption id="visual-actions"></figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="wrap section demos" id="demos" aria-labelledby="demo-heading">
+    <div class="section-heading"><h2 id="demo-heading" data-en="Demos">效果演示</h2><span class="en-tag">Demos</span></div>
+    <div class="gallery">
+      <button class="example" data-open="junction">
+        <span class="shot junction"><img src="handoff.webp" width="973" height="610" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:14</span></span>
+        <span class="example-name" data-en="Tracing past an occlusion">遮挡路段的边界衔接</span>
+        <span class="detail" data-en="Follow the green lines from one junction to the next.">沿着绿色边界线，观察模型如何从一个路口接到下一个路口。</span>
+      </button>
+      <button class="example" data-open="ramp">
+        <span class="shot ramp"><img src="ramp.jpg" width="960" height="540" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:24</span></span>
+        <span class="example-name" data-en="Separating a ramp from the main road">立交匝道的分层推理</span>
+        <span class="detail" data-en="Watch each new tile add to the contours of the main road and ramps.">跟随黄色窗口，查看主路和弯曲匝道的轮廓如何逐块成形。</span>
+      </button>
+      <button class="example" data-open="april">
+        <span class="shot network"><img src="april.webp" width="1433" height="1546" alt=""><span class="media-icon"><svg><use href="#expand"/></svg></span><span class="duration" data-en="Map">大图</span></span>
+        <span class="example-name" data-en="A full map tile">整幅路网的矢量边界</span>
+        <span class="detail" data-en="Zoom in on junctions, curves and the gaps between individual contours.">放大查看街区、弯道和交叉口，检查相邻线段的衔接。</span>
+      </button>
+    </div>
+  </section>
+  <div class="wrap case-end"><a class="cta" href="index.html#projects"><svg><use href="#squares"/></svg><span data-en="All projects">全部项目</span></a><a class="github-text" href="https://github.com/nostayup" target="_blank" rel="noopener noreferrer">GitHub · @nostayup</a></div>
+</main>
+<footer><div class="wrap"><span>© 2026 Erlong Li</span><a href="#intro" data-en="Back to top">回到顶部</a></div></footer>
+<dialog id="viewer" aria-labelledby="viewer-title" aria-describedby="caption">
+  <div class="viewer-head"><h3 id="viewer-title"></h3><button autofocus id="dismiss" aria-label="关闭" data-label="Close"><svg><use href="#close"/></svg></button></div>
+  <div class="stage" id="stage"></div>
+  <div class="viewer-foot"><p id="caption"></p><div class="zoom-controls"><button id="less" aria-label="缩小" data-label="Zoom out"><svg><use href="#minus"/></svg></button><button id="reset" aria-label="还原" data-label="Reset zoom">100%</button><button id="more" aria-label="放大" data-label="Zoom in"><svg><use href="#plus"/></svg></button></div></div>
+</dialog>
+</body>
+</html>

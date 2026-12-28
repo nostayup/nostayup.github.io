@@ -1,10 +1,15 @@
 'use strict';
 const one = (query, root = document) => root.querySelector(query);
 const all = (query, root = document) => Array.from(root.querySelectorAll(query));
-const menu = one('#menu'), nav = one('#nav'), links = all('#nav a');
+const menu = one('#menu'), nav = one('#nav'), links = all('#nav a[href^="#"]');
+const isCase=document.body.classList.contains('case');
+if (!isCase && ['#method','#demos','#design','#retry','#training','#prompt'].includes(location.hash)) {
+  location.replace('vlm.html' + location.search + location.hash);
+}
 const sections = links.map(link => one(link.hash));
 const language = one('#language');
 let english = false;
+try {english=localStorage.getItem('portfolio-language')==='en';} catch {}
 const t = (zh, en) => english ? en : zh;
 
 function toggleMenu(show) {
@@ -31,6 +36,60 @@ function markSection() {
 }
 window.addEventListener('scroll', markSection, {passive:true});
 
+const projects=window.portfolioProjects || [];
+let field, paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function motionState(){
+  const btn=one('#motion');
+  const label=paused?t('播放粒子动画','Play particle animation'):t('暂停粒子动画','Pause particle animation');
+  btn.setAttribute('aria-label',label);btn.title=label;
+  one('use',btn).setAttribute('href',paused?'#play':'#pause');
+}
+if (!isCase && window.startField) {
+  const canvas=one('#field');
+  try {
+    field=window.startField(canvas);
+    if(canvas.dataset.rendered) {
+      one('#motion').hidden=false;
+      one('#motion').onclick=()=>{paused=!paused;paused?field.pause():field.play();motionState()};
+    }
+  }catch{ /* The static frame remains visible when WebGL is unavailable. */ }
+}
+function renderProjects(){
+  const list=one('#catalog'); list.replaceChildren();
+  const demo=projects.find(p=>p.walkthrough);
+  one('#featured-demo').hidden=!demo;
+  if(demo)one('#featured-demo').href=demo.walkthrough;
+  for(const project of projects){
+    const card=document.createElement('article');
+    card.className='project';
+    card.id=project.id;
+    card.innerHTML='<a class="cover" tabindex="-1" aria-hidden="true"><img loading="lazy" alt=""><span class="watch"><svg><use href="#play"/></svg></span></a>'+
+      '<div class="project-info"><div class="byline"><span></span><time></time></div><h3><a></a></h3><p></p><div class="tags"></div><div class="work-links"></div></div>';
+    const cover=one('.cover',card);
+    cover.href=project.walkthrough||project.page;
+    one('.watch',cover).hidden=!project.walkthrough;
+    const img=one('img',card);
+    img.src=project.cover;img.alt=t(...project.alt);
+    one('.byline span',card).textContent=project.category;
+    one('time',card).textContent=project.date;
+    const title=one('h3 a',card);
+    title.textContent=t(...project.name);title.href=project.page;
+    one('p',card).textContent=t(...project.summary);
+    for(const tag of project.tags){
+      const item=document.createElement('span');item.textContent=t(...tag);one('.tags',card).append(item);
+    }
+    const links=one('.work-links',card);
+    function link(href,name,icon){
+      const a=document.createElement('a');a.href=href;
+      a.innerHTML='<svg><use href="#'+icon+'"/></svg>';
+      a.append(document.createTextNode(name));links.append(a);
+    }
+    link(project.page,t('项目详解','Case study'),'layers');
+    if(project.walkthrough)link(project.walkthrough,t('播放流程','Walkthrough'),'play');
+    list.append(card);
+  }
+}
+
 const media = {
   junction: {
     title:['遮挡路段的边界衔接','Tracing past an occlusion'],
@@ -41,11 +100,6 @@ const media = {
     title:['立交匝道的分层推理','Separating a ramp from the main road'],
     note:['注意直行主路和弯曲匝道交叉的位置。相邻图块逐步补全轮廓，最后隐藏点云，单独查看各层的边界线。','Watch where the through road crosses the curved ramp. The system traces the two levels tile by tile, then hides the point cloud to show the contours.'],
     video:'ramp.mp4', poster:'ramp.jpg'
-  },
-  hero: {
-    title:['立交点云示意','Illustration of a multilayer interchange'],
-    note:['这张 AI 生成的示意图用青绿色标出高架道路，用蓝色标出下层道路。项目实测画面见效果演示。','In this AI-generated illustration, mint lines trace the elevated roadway and blue lines trace the road below. The demos show project footage.'],
-    image:'hero.webp'
   },
   april:{
     title:['整幅路网的矢量边界','Vector boundaries for a full map tile'],
@@ -99,6 +153,7 @@ function setZoom(value) {
   if (zoom === 1) x = y = 0;
   redraw();
 }
+if(viewer){
 less.onclick = () => setZoom(zoom/1.5);
 more.onclick = () => setZoom(zoom*1.5);
 reset.onclick = () => setZoom(1);
@@ -130,6 +185,7 @@ stage.onpointerup = stage.onpointercancel = event => {
 stage.addEventListener('wheel', event => {
   if (still) {event.preventDefault();setZoom(zoom*Math.exp(-event.deltaY*.002));}
 }, {passive:false});
+}
 function openMedia(name, rotation=0) {
   const item=media[name];
   one('#viewer-title').textContent=t(...item.title);
@@ -159,6 +215,7 @@ function openMedia(name, rotation=0) {
   }
 }
 all('[data-open]').forEach(btn=>{btn.onclick=()=>openMedia(btn.dataset.open);});
+if(viewer){
 one('#dismiss').onclick=()=>viewer.close();
 viewer.addEventListener('click',event=>{
   if(event.target!==viewer) return;
@@ -170,9 +227,11 @@ viewer.onclose=()=>{
   still=null; stage.replaceChildren(); fingers.clear(); gesture=null;
 };
 
+}
 const steps=all('[data-step]'), visual=one('#visual'), figure=one('#method-image');
 const compact=matchMedia('(max-width:720px)');
-const examples=[['height','flyover'],['handoff','overlap'],['intersection','intersection','intersection','intersection']];
+const examples=[['handoff','overlap'],['original','shifted'],Array(4).fill('intersection'),['rollback']];
+const pipeline=isCase ? window.startPipeline() : null;
 let step=0, option=0;
 function placeVisual() {
   const destination=compact.matches ? steps[step].closest('.step') : one('.method-layout');
@@ -180,12 +239,26 @@ function placeVisual() {
 }
 function updateImage() {
   const name=examples[step][option], item=media[name];
+  const demo=one('#training-demo');
+  const illustration=step===1||step===3;
+  demo.hidden=!illustration;figure.hidden=illustration;one('#inspect').hidden=illustration;
+  all('#visual-actions button').forEach((button,i)=>button.setAttribute('aria-pressed',String(i===option)));
+  if(illustration){
+    const ctx=demo.getContext('2d');ctx.setTransform(demo.width/700,0,0,demo.height/376,0,0);
+    if(step===1) {
+      InferenceArt.training(ctx,option!==0,english);
+      demo.setAttribute('aria-label',option?t('提示变为 P′，目标序列起点同步变更','Prompt and first output point shift together'):t('提示点和目标序列起点同为 P','Prompt P matches the first output point'));
+    }else{
+      InferenceArt.frame(ctx,{},4,.83,true,english);
+      demo.setAttribute('aria-label',t('上侧端点与提示点不匹配','The upper endpoint misses its prompt'));
+    }
+    return;
+  }
   const rotation=step===2 ? -90*option : 0;
   if(figure.getAttribute('src')!==item.image) figure.src=item.image;
   figure.alt=t(...item.note);
   figure.style.transform='rotate('+rotation+'deg) scale('+(rotation%180===0?1:.83)+')';
   one('#inspect').onclick=()=>openMedia(name,rotation);
-  all('#visual-actions button').forEach((button,i)=>button.setAttribute('aria-pressed',String(i===option)));
 }
 function renderMethod() {
   steps.forEach((button,i)=>{
@@ -197,8 +270,13 @@ function renderMethod() {
   const row=one('#visual-actions');
   row.replaceChildren();
   examples[step].forEach((name,i)=>{
+    if(step===3){
+      const link=document.createElement('a');
+      link.href='#retry';link.className='demo-link';
+      link.textContent=t('播放异常回退流程','Watch a retry');row.append(link);return;
+    }
     const button=document.createElement('button');
-    button.textContent=step===2 ? i*90+'°' : t(...media[name].title);
+    button.textContent=step===2 ? i*90+'°' : step===1 ? (i?t('扰动后','Shifted'):t('原始标注','Original')) : t(...media[name].title);
     button.onclick=()=>{option=i;updateImage();};
     row.append(button);
   });
@@ -213,7 +291,15 @@ steps.forEach((button,i)=>{
     }
   };
 });
-compact.addEventListener('change',placeVisual);
+if(isCase)compact.addEventListener('change',placeVisual);
+function openDecision(){
+  const id=location.hash.slice(1);
+  const n=steps.findIndex(btn=>btn.closest('.step').id===id);
+  if(n<0)return;
+  step=n;option=0;renderMethod();
+  requestAnimationFrame(()=>steps[n].scrollIntoView({block:'start',behavior:'instant'}));
+}
+if(isCase)window.addEventListener('hashchange',openDecision);
 window.addEventListener('resize',()=>{markSection();redraw();if(innerWidth>800)toggleMenu(false);});
 
 const translations = [
@@ -223,7 +309,7 @@ const translations = [
 ];
 function renderLanguage() {
   document.documentElement.lang=t('zh-CN','en');
-  document.title=t('道路边界感知 · Erlong Li','Road Boundary Perception · Erlong Li');
+  document.title=isCase?t('VLM 跨图序列化识别 · Erlong Li','Sequential recognition with VLMs · Erlong Li'):t('Erlong Li · 多模态算法与推理系统','Erlong Li · Multimodal AI & Inference Systems');
   one('span',language).textContent=t('EN','中文');
   language.title=t('English','中文');
   language.setAttribute('aria-label',t('Switch to English','切换到中文'));
@@ -231,7 +317,9 @@ function renderLanguage() {
     if(attribute) el.setAttribute(attribute,t(zh,en));
     else el.textContent=t(zh,en);
   });
-  renderMethod(); markSection();
+  if(isCase){renderMethod();pipeline.localize(english);}
+  else {renderProjects();motionState();}
+  markSection();
 }
 language.onclick=()=>{
   const active=sections.find(s=>s.id===one('[aria-current]',nav)?.hash.slice(1));
@@ -241,5 +329,5 @@ language.onclick=()=>{
   renderLanguage();
   if(active && active!==sections[0]) window.scrollBy({top:active.getBoundingClientRect().top-anchor,behavior:'instant'});
 };
-try{english=localStorage.getItem('portfolio-language')==='en';}catch{}
 renderLanguage();
+if(isCase)openDecision();
