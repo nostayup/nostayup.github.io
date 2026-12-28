@@ -11,10 +11,10 @@
   <meta property="og:url" content="https://nostayup.github.io/vlm.html">
   <title>VLM 跨图序列化识别 · Erlong Li</title>
   <link rel="icon" href="mark.svg?v=3">
-  <link rel="stylesheet" href="site.css?v=4">
+  <link rel="stylesheet" href="site.css?v=5">
   <script src="scene.js?v=3" defer></script>
   <script src="pipeline.js?v=3" defer></script>
-  <script src="cloud.js?v=4" defer></script>
+  <script src="cloud.js?v=5" defer></script>
   <script src="site.js?v=4" defer></script>
 </head>
 <body class="case">
@@ -102,7 +102,7 @@
             </div>
             <div class="cloud-bottom">
               <span id="cloud-tip" data-en="Drag to rotate">拖动旋转</span>
-              <button id="cloud-trace" aria-pressed="true"><svg><use href="#node"/></svg><span data-en="Contours">边界线</span></button>
+              <button id="cloud-trace" aria-pressed="true"><svg><use href="#node"/></svg><span data-en="Overlays">标注</span></button>
             </div>
           </div>
           <div class="cloud-transport">
@@ -115,10 +115,15 @@
         <div class="cloud-switch">
           <button data-scene="0" aria-pressed="true" data-en="Tile handoff">跨图衔接</button>
           <button data-scene="1" aria-pressed="false" data-en="Overpass">立交分层</button>
-          <div class="cloud-layers" hidden>
-            <button data-layer="0" aria-pressed="true" data-en="Both">双层</button>
-            <button data-layer="1" aria-pressed="false" data-en="Upper">上层</button>
-            <button data-layer="2" aria-pressed="false" data-en="Lower">下层</button>
+          <div class="cloud-layers cloud-compare" role="group" aria-label="对照同一路段" data-label="Compare the same section">
+            <button data-result="0" aria-pressed="true" data-en="Input">点云</button>
+            <button data-result="1" aria-pressed="false" data-en="Before">旧结果</button>
+            <button data-result="2" aria-pressed="false" data-en="After">新算法</button>
+          </div>
+          <div class="cloud-layers" role="group" aria-label="按层查看" data-label="Inspect by level" hidden>
+            <button data-layer="2" aria-pressed="true" data-en="Ground">地面</button>
+            <button data-layer="1" aria-pressed="false" data-en="Deck">高架</button>
+            <button data-layer="0" aria-pressed="false" data-en="Both">双层</button>
           </div>
         </div>
         <div class="cloud-reading">
@@ -133,7 +138,7 @@
           <p aria-live="polite"></p>
         </div>
         <div class="cloud-note">
-          <span data-en="Reconstructed from images · Simulated heights">据二维图像重建 · 高度为示意</span>
+          <span data-en="Illustration · Simulated heights and contours">图像重建示意 · 高度与轮廓为模拟值</span>
           <button id="cloud-original"><svg><use href="#play"/></svg><span data-en="Recording 0.5×">原始录屏 0.5×</span></button>
         </div>
       </div>
@@ -231,8 +236,8 @@
       </button>
       <button class="example" data-open="ramp">
         <span class="shot ramp"><img src="ramp.jpg" width="960" height="540" alt=""><span class="media-icon"><svg><use href="#play"/></svg></span><span class="duration">00:24 · 0.5×</span></span>
-        <span class="example-name" data-en="Separating a ramp from the main road">立交匝道的分层推理</span>
-        <span class="detail" data-en="Watch each new tile add to the contours of the main road and ramps.">跟随黄色窗口，查看主路和弯曲匝道的轮廓如何逐块成形。</span>
+        <span class="example-name" data-en="Grade-separated roads">高架与地面路网的分层推理</span>
+        <span class="detail" data-en="Follow the tile window as it traces the ground turns and the elevated crossing.">跟随黄色窗口，查看地面回转弯和高架的轮廓如何逐块成形。</span>
       </button>
       <button class="example" data-open="april">
         <span class="shot network"><img src="april.webp" width="1433" height="1546" alt=""><span class="media-icon"><svg><use href="#expand"/></svg></span><span class="duration" data-en="Map">大图</span></span>

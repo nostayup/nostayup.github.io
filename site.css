@@ -695,3 +695,22 @@ html:has(.player.wide){overflow:hidden}
   html[lang=en] .cloud-layers button{flex:1}
   .cloud-controls .cloud-set button{min-width:29px}
 }
+@container(max-width:460px){
+  .cloud-switch{gap:13px}
+  .cloud-layers button{padding-inline:7px;font-size:.8rem}
+  .cloud-note{font-size:.78rem}
+}
+@container(max-width:390px){
+  .cloud-switch{gap:10px}
+  .cloud-switch>button{font-size:.89rem}
+  .cloud-layers button{padding-inline:5px;font-size:.78rem}
+  .cloud-note{font-size:.75rem}
+  html[lang=en] .cloud-switch{flex-wrap:wrap}
+  html[lang=en] .cloud-layers button{font-size:.75rem;padding-inline:4px}
+}
+@container(max-width:328px){
+  .cloud-switch{flex-wrap:wrap;gap:0 16px}
+  .cloud-switch>button{min-height:42px}
+  .cloud-layers{margin:6px 0;width:100%}
+  .cloud-layers button{flex:1}
+}

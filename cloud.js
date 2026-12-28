@@ -5,15 +5,15 @@
 const mint='#45f7ce', blue='#64bcff', gold='#ffc65c';
 const copy=[
   [
-    ['从左侧路口开始','青绿色是邻图中已经采纳的边界。沿着主路向右看，下一张图里还没有轮廓。','Start at the first junction','The green contours have been accepted in the previous tile. The road continues to the right into an untraced tile.'],
-    ['把轮廓压缩成两个交点','当前图块的左边与两条边界相交。把这两个黄点换算为图内坐标，作为 VLM 的提示。','Pass two coordinates','The left edge of the new tile cuts both contours. Convert the two yellow points into local coordinates for the VLM.'],
-    ['沿交点生成坐标序列','模型结合图像和交点，依次输出浅蓝色的边界坐标。在右侧路口，下沿顺着路缘转入支路。','Decode the next contour','Given the image and point prompts, the VLM generates ordered coordinates in blue. The lower edge turns into the side road.'],
-    ['校验后再传给下一张图','把预测映射回同一坐标系，检查端点衔接和轮廓形状。通过校验的边界变为青绿色，可以继续传递。','Check the seam','Map the prediction back into shared coordinates and check the endpoints and contour. Accepted lines turn green and can guide the next tile.']
+    ['遮挡让路缘变得模糊','车道线依然可见，路边的点云却时断时续。看黄圈里的缺口，单看这一小块很难判断路缘应该从哪里经过。','Ambiguous edges','Lane markings remain visible, while the returns along the curb are sparse. Several contours could fit the same patches of missing data.'],
+    ['旧结果 · 同一条路缘，多个位置','不同颜色代表相邻图块的预测。图块分别识别时，有的线向车道内偏移，有的线在交界处断开。','Before · Misaligned tiles','Colors distinguish predictions from neighboring tiles. Some contours drift into the road, while others stop short of the seam.'],
+    ['新算法 · 把交点传给 VLM','取已采纳轮廓与当前图块左边缘的两个交点。把黄点坐标和图像一起输入 VLM，生成浅蓝色的坐标序列。','VLM · Pass the endpoints','Intersect the accepted contours with the left edge of the new tile. The VLM uses these two coordinates and the image to predict the blue contours.'],
+    ['校验后，边界连续穿过接缝','把预测放回同一坐标系，校验端点和轮廓形状。两侧边界穿过点云缺失区域，下方的边界在路口转入支路。','After · Connected contours','Check endpoints and shape in shared coordinates. Across the same sparse region, the contours now line up and the lower one follows the turn.']
   ],[
-    ['俯视时，两层轮廓重叠','从上方看，两条路在同一处交叉。只比较平面坐标，会把不同高度的轮廓误当成邻接关系。','An ambiguous crossing','The roads overlap in a top view. Comparing just the image coordinates could pass a prompt between different levels.'],
-    ['用高程筛选邻图','镜头转到侧面。比较图块重叠区的高程，区分上层桥面和下层路面，排除跨层提示。','Filter neighbors by height','The side view reveals the gap. Elevation in the overlap separates the bridge deck from the road below and rules out cross-level prompts.'],
-    ['只传递同层交点','黄色交点来自上层邻图。沿着青绿色桥面边界继续生成，桥下的蓝色边界独立保留。','Keep prompts on one level','The yellow points come from an adjacent tile on the bridge. Continue the green contours while keeping the blue road below independent.'],
-    ['两层各自贯通','上层边界从桥面跨过，下层边界从桥下穿过。两组序列在交叉处保持独立，匝道只在实际汇入处相接。','Two independent contours','Each sequence continues through the crossing on its own level. The ramps meet the roads only at their merge points.']
+    ['先看地面车流','绿箭头标出行车方向。纵向道路、右侧两个回转弯和横向道路的右段都在地面，车辆沿导流岛分流、汇入。','Follow the ground traffic','Green arrows follow traffic. The vertical road, both return bends and the eastern approach share one surface. Traffic splits and merges around the islands.'],
+    ['只有横跨主路的一段架高','黄色双向路段从左侧跨过纵向道路，在右侧接回地面。俯视时轮廓重叠，转到侧面就能看到桥下通道。','One elevated span','Only the yellow two-way span crosses above the vertical road. It meets the ground on the right. The side view reveals the clearance.'],
+    ['用高程筛掉跨层提示','先比较相邻图块重叠区的高程。白点是来自桥面邻图的交点，VLM 沿桥面续写边界，桥下轮廓单独处理。','Filter prompts by elevation','Compare elevation in the overlap. The white prompts come from the deck, guiding the VLM along that surface while the road underneath is traced separately.'],
+    ['分层识别，保留地面连通关系','桥上和桥下的序列在交叉处各自贯通。右侧的回转弯沿地面轮廓接回主路，分流口保持敞开。','Keep the correct connections','The contours stay separate at the crossing. On the right the return bends connect to the ground road, with open entries and exits.']
   ]
 ];
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
@@ -95,147 +95,292 @@ function buildModel(scene){
       for(const j of [-1.61,1.61])for(let h=.32;h<top;h+=.32)grain(...pos(side+j,h,i),h>1.5?concrete:tone,.76,1,group);
     }
   }
-  // Geometry is shared by asphalt returns, lane paint, rails and output contours.
-  function road(path,width,lanes,opts={}){
-    const group=opts.group||0, edges=[[],[]];
-    let distance=0,nextPost=0,nextLight=12,nextCar=39,prev;
-    path.forEach(([x,y,z=0],i)=>{
-      const a=path[i-1]||path[0], b=path[i+1]||path[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
-      const ux=(b[0]-a[0])/len,uy=(b[1]-a[1])/len;
-      const pos=(s,h=0,l=0)=>[x+s*uy+l*ux,y-s*ux+l*uy,z+h];
-      if(i)distance+=Math.hypot(x-a[0],y-a[1]);
-      const l=pos(-width),r=pos(width),clear=opts.clear?.(x,y)||false;
-      edges[0].push(pos(-width,.65));edges[1].push(pos(width,.65));
-      if(prev&&group===2)masks.push([prev[0],prev[1],r,l]);
-      prev=[l,r];
-      const wall=group===2 && z>1;
-      for(let j=-width;j<width;j+=.49){
-        const u=j+random()*.48;
-        const v=.34+random()*.62+.15*Math.cos(u/width*lanes*tau)+.09*Math.sin(distance*.66);
-        const p=pos(u,noise()*.19,noise()*.54);
-        grain(...p,group===2?[120,151,169]:[103,124,152],v,.97,group);
-        if(random()<.042)grain(...p,silver,.92,.86,group);
+  // Build the elevated deck as one continuous two-way cross section.
+  function bridge(path){
+    const edges=[[],[]],dy=-.112;
+    let prev;
+    path.forEach(([x,y,z],i)=>{
+      const pos=(s,h=0,l=0)=>[x+l,y+s+dy*l,Math.max(-.04,z+h)];
+      const lo=pos(10.933),hi=pos(-10.933);
+      edges[0].push(pos(10.933,.52));edges[1].push(pos(-10.933,.52));
+      if(prev)masks.push([prev[0],prev[1],hi,lo]);
+      prev=[lo,hi];
+      for(let j=-10.9;j<10.9;j+=.413){
+        const u=j+random()*.4;
+        grain(...pos(u,noise()*.19,noise()*.49),[114,141,159],.47+random()*.55,.97,2);
       }
-      if(!clear){
-        for(let j=1;j<lanes;j++){
-          const center=lanes%2===0&&j===lanes/2&&lanes>=4;
-          if(center||distance%11<4.85){
-            const u=width*(j*2/lanes-1);
-            for(const d of center?[-.39,.39]:[0])grain(...pos(u+d,.17),center?[236,222,175]:white,1,1.22,group);
-          }
-        }
-        for(const s of [-1,1]){
-          if(opts.open?.(x,y,s))continue;
-          grain(...pos(s*(width-1),.16),white,.92,1.12,group);
-          grain(...pos(s*width,.6),silver,1,1.15,group);
-          if(!opts.ramp){
-            grain(...pos(s*width,1.72),silver,1.06,1,group);
-            if(distance>nextPost)stroke(pos(s*width),pos(s*width,1.8),silver,.38,1,group);
-          }
-          if(wall){
-            for(let h=0;h<Math.min(2.75,z);h+=.38)grain(...pos(s*width,-h),h<1?silver:concrete,1,1,2);
-            for(const d of [-.6,.6])grain(...pos(width*d,-2.62),steel,.87,.95,2);
-          }else if(!opts.ramp){
-            for(let j=0;j<3;j++)grain(...pos(s*(width+random()*4),random()**3*1.5,noise()),concrete,.8,.78,group);
-          }
-        }
-        if(distance>nextLight&&!opts.ramp){
-          const sign=(i%2===0)?1:-1;
-          lamp(pos(sign*width),-uy*sign,ux*sign,group);nextLight=distance+41;
-        }
-        if(distance>nextCar&&!opts.ramp){
-          car(pos,(Math.floor(random()*lanes)+.5)*width*2/lanes-width,group);nextCar=distance+43+random()*30;
-        }
+      for(const s of [-1,1]){
+        grain(...pos(s*.32,.15),[236,227,189],1,1.1,2);
+        if(i%23<10)grain(...pos(s*5.36,.17),white,.94,1.04,2);
+        grain(...pos(s*10.35,.13),silver,1,1,2);
+        grain(...pos(s*10.94,.56),white,.87,1,2);
+        const rail=1.5*smooth(z,0,5);
+        if(i%8===0&&rail>0)stroke(pos(s*10.94),pos(s*10.94,rail),silver,.35,1,2);
+        grain(...pos(s*10.94,rail),steel,.98,1,2);
+        // Near the landing the parapet becomes a short retaining wall.
+        for(let h=0;h<(z<7?z:2.45);h+=.33)
+          grain(...pos(s*10.92,-h),h<1?silver:concrete,.95,1,2);
+        if(z>3)grain(...pos(s*6.4,-2.4),steel,.87,.95,2);
       }
-      if(distance>nextPost)nextPost+=3.9;
+      if(i%103===37&&i<410)lamp(pos(-10.87),0,1,2);
+      if(i===100||i===298||i===214)car(pos,i===214?-7.6:7.6,2);
     });
     return edges;
   }
-  if(scene===0){
-    // The fork, long run and T-junction follow the first recording.
-    const fork=y=>60-y*.70, main=17, next=332;
-    road(linear(820,t=>[t*414,0,0]),main,6,{clear:x=>Math.abs(x-60)<32||Math.abs(x-next)<18});
-    road(linear(546,t=>[fork(t*240-124),t*240-124,0]),9,2,{clear:(x,y)=>Math.abs(y)<24});
-    road(linear(227,t=>[next,13+110*t,0]),8,2,{clear:(x,y)=>y<24});
-    const cross=(x,y,dx,dy,w)=>{
-      for(let k=-w+1;k<w;k+=2.12)for(let v=0;v<1;v+=.32)
-        stroke([x+dy*(k+v),y-dx*(k+v),.22],[x+dy*(k+v)+dx*4.4,y-dx*(k+v)+dy*4.4,.22],white,.32,1.02);
-    };
-    for(const x of [22,93,309,350])cross(x,0,1,0,main-1);
-    cross(next,25,0,1,7.6);
-    for(const y of [-30,29])cross(fork(y),y,-.573,.819,8.4);
-    for(const x of [17,108,183,282,357,404]){
-      for(const side of [-1,1]){
-        const y=side*8.4;
-        stroke([x,y,.2],[x+side*6,y,.2],white,.26,1.22);
-        for(const s of [-1,1])stroke([x+side*3.7,y+s*1.1,.2],[x+side*6,y,.2],white,.24,1.25);
+  // Rasterize the road footprint once, including any islands. A junction
+  // does not contain the two superimposed edges of separate road strips.
+  const trace=coords=>curve(coords.map(([x,y,z=.54])=>[x,y,z]));
+  function scan(rings,stride,fn){
+    let lo=Infinity,hi=-Infinity;
+    const segments=[];
+    for(const ring of rings){
+      let a=ring.at(-1);
+      for(const b of ring){
+        if(b[1]!==a[1])segments.push(a[1]<b[1]?[a,b]:[b,a]);
+        lo=Math.min(lo,b[1]);hi=Math.max(hi,b[1]);a=b;
       }
     }
-    for(let x=8;x<416;x+=8+random()*7){
-      for(const s of [-1,1]){
-        const y=s*(25+random()*12);
-        if(Math.abs(x-fork(y))>22&&(s<0||Math.abs(x-next)>21))grove(x,y,7+random()*10);
+    segments.sort((a,b)=>a[0][1]-b[0][1]);
+    let index=0,active=[];
+    for(let y=lo+.03;y<hi;y+=stride){
+      while(index<segments.length&&segments[index][0][1]<=y)active.push(segments[index++]);
+      active=active.filter(pair=>pair[1][1]>y);
+      const limits=active.map(([a,b])=>mix(a[0],b[0],(y-a[1])/(b[1]-a[1]))).sort((a,b)=>a-b);
+      for(let j=1;j<limits.length;j+=2){
+        const start=limits[j-1],end=limits[j];
+        for(let x=start+random()*stride;x<end;x+=stride)
+          fn(x+noise()*stride*.88,y+noise()*stride*.91,Math.min(x-start,end-x));
       }
     }
-    for(let y=-104;y<110;y+=13)if(Math.abs(y)>38){
-      for(const d of [-1,1]){
-        grove(fork(y)+d*21,y,9+random()*6);
-        if(y>0)grove(next+d*18,y,8+random()*6);
+  }
+  // Missing returns are coherent patches in world coordinates. The observation
+  // stays fixed when switching between the two inference results.
+  const spots=[[148,-16,21,5],[177,-16,17,5],[219,-17,11,5],[272,-17,23,4],
+    [120,17,15,3.6],[169,15,12,6],[203,17,19,5],[249,16,31,4],[307,17,11,4]];
+  function loss(x,y){
+    if(scene||Math.abs(y)>34)return 0;
+    let v=0;
+    for(const [u,w,a,b] of spots){
+      const dx=(x-u)/a,dy=(y-w)/b;
+      v=Math.max(v,1-dx*dx-dy*dy);
+    }
+    return clamp(v*1.54);
+  }
+  function surface(rings){
+    scan(rings,.415,(x,y,d)=>{
+      const edge=scene?d:Math.min(d,Math.abs(Math.abs(y)-17));
+      const fade=loss(x,y);
+      const bands=.07*Math.sin(y*1.23+x*.022)+.06*Math.sin(x*.51+y*.14);
+      const missing=fade*(.79+.15*Math.cos(1.2*x))+.05+.13*clamp(1-edge/2.1);
+      if(random()<missing)return;
+      const z=noise()*(.13+fade*.75)+.04*Math.sin(.35*x);
+      const intensity=(.44+random()*.58+bands)*(.96-fade*.46);
+      grain(x,y,z,[99,118,133],intensity,.94,1);
+      if(random()<.022)grain(x,y,z+.09,steel,.86,.8,1);
+    });
+  }
+  function kerb(path){
+    let s=0;
+    for(let i=1;i<path.length;i++){
+      const [x,y]=path[i],[px,py]=path[i-1],d=Math.hypot(x-px,y-py);
+      if(!d)continue;
+      s+=d;
+      const dx=(y-py)/d,dy=(px-x)/d;
+      const obscure=loss(x,y);
+      const weak=obscure*.84+.12+.16*Math.sin(s*.32)+.13*Math.sin(.18*s);
+      if(random()>weak){
+        grain(x+noise()*.39,y+noise()*.39,.31+noise()*.34,silver,.88,1.07,1);
+        grain(x+noise()*.28,y+noise()*.28,.1,white,.74,.9,1);
+      }
+      const spread=(1+1.2*Math.sin(.13*s)**2)*(1.3+2.7*obscure);
+      for(let j=0;j<5;j++){
+        if(random()<obscure*.49)continue;
+        const r=noise()*spread;
+        grain(x+r*dx+noise()*.35,y+r*dy+noise()*.32,random()**3*(1.6+obscure),
+          random()<.14?silver:concrete,.54+random()*.5,.83,1);
       }
     }
-    const trace=coords=>curve(coords.map(([x,y])=>[x,y,1.35]));
+  }
+  function paint(path,tone=white,period=0,lit=0,width=.26,brightness=.86){
+    let s=0;
+    for(let i=1;i<path.length;i++){
+      const [x,y,z]=path[i],a=path[i-1],dx=x-a[0],dy=y-a[1],len=Math.hypot(dx,dy);
+      s+=len;
+      if(!len||period&&s%period>=lit||random()<.045+.94*loss(x,y))continue;
+      const t=width/len;
+      for(const j of [-.5,.5])
+        grain(x+dy*t*j+noise()*.12,y-dx*t*j+noise()*.12,z,tone,brightness,.99,1);
+    }
+  }
+  function vehicle([x,y],angle){
+    const c=Math.cos(angle),s=Math.sin(angle);
+    car((u,z,t)=>[x+c*t-s*u,y+s*t+c*u,z],0,1);
+  }
+  function verge(x,y,w=3,h=4){
+    for(let i=0;i<115;i++){
+      const a=tau*random(),r=w*Math.sqrt(random());
+      grain(x+Math.cos(a)*r,y+Math.sin(a)*r,random()**2*h*(1-r/w*.49),random()<.17?silver:[76,116,122],.92,.83,1);
+    }
+  }
+  if(!scene){
+    // Seven observed edge fragments delimit a single branching footprint.
     const prior=[
-      trace([[0,-17],[29,-17],[49,-17],[58,-20],[70,-30],[110,-87],[136,-124]]),
-      trace([[0,17],[15,17],[23,19],[25,26],[12,53],[-32,116]]),
-      trace([[158,-124],[115,-63],[90,-27],[88,-21],[94,-17],[127,-17],[177,-17],[202,-17]]),
-      trace([[-10,116],[14,82],[46,36],[57,23],[66,18],[78,17],[127,17],[177,17],[202,17]])
+      trace([[0,-17],[23,-17.4],[46,-17],[55,-19],[63,-23],[72,-32],[95,-65],[119,-98],[136,-124]]),
+      trace([[0,17],[13,17],[20,17.8],[25,20],[26,25.5],[17,40],[1,67],[-18,96],[-32,116]]),
+      trace([[158,-124],[135,-91],[112,-58],[92,-30],[89,-25],[90,-21],[94,-18.3],[105,-17.5],[135,-17.8],[168,-16.7],[202,-17]]),
+      trace([[-10,116],[9,87],[27,61],[46,36],[57,24],[66,19],[79,17],[115,17.1],[135,16.65],[166,17.35],[202,17]])
     ];
     const predicted=[
-      trace([[202,-17],[286,-17],[334,-17],[414,-17]]),
-      trace([[202,17],[255,17],[298,17],[315,18],[322,22],[324,33],[324,84],[324,123]]),
-      trace([[340,123],[340,66],[340,32],[342,23],[349,18],[369,17],[414,17]])
+      trace([[202,-17],[231,-17.55],[260,-17.6],[290,-17.4],[311,-17.8],[336,-17.8],[364,-17.2],[414,-17.65]]),
+      trace([[202,17],[233,16.9],[263,17],[300,16.6],[314,17.1],[320,19.5],[323,24],[324,34],[324,60],[324.4,91],[324.4,123]]),
+      trace([[340.2,123],[340,70],[340.3,36],[340.7,27],[343,21.5],[348,18.1],[359,16.8],[382,16.5],[414,16.8]])
     ];
-    paths.push(prior,predicted);
-  }else{
-    // Reference crossing near (482, 337). Both alignments are continuous.
-    // The through road spans the bend. Ramps touch the deck only off-span.
-    const grade=x=>22-19*smooth(Math.abs(x),78,217);
-    const top=x=>[x,-.111*x,grade(x)];
-    const bottom=curve([[65,-228,0],[57,-186,0],[41,-127,0],[31,-104,0],[17,-78,0],[4,-53,0],[-1,-31,0],[0,0,0],[1,27,0],[-5,54,0],[-19,88,0],[-33,124,0],[-50,175,0]]);
-    const low=road(bottom,11,4,{group:1,open:(x,y,s)=>s===1&&((y>25&&y<88)||(y< -62&&y> -132))});
-    const high=road(linear(820,t=>top(-184+t*410)),11,4,{group:2});
-    for(const x of [-145,-105,-65,-26,27,67,107,147,188]){
-      pier(...top(x),.11,.994,11);
-    }
-    const link=knots=>{
-      const p=curve(knots);
-      return road(p,6.4,2,{group:3,ramp:true});
+    const [nw,sw,ne,se]=prior,[north,west,east]=predicted;
+    surface([[...nw,...ne,...north,...east.slice().reverse(),...west.slice().reverse(),...se.slice().reverse(),...sw.slice().reverse()]]);
+    [...prior,...predicted].forEach(kerb);
+    const cross=(x,y,dx,dy,w)=>{
+      for(let k=-w+1;k<w;k+=2.32)for(let v=0;v<1;v+=.4)
+        stroke([x+dy*(k+v),y-dx*(k+v),.22],[x+dy*(k+v)+dx*4.2,y-dx*(k+v)+dy*4.2,.22],silver,.32,.95,1);
     };
-    const joins=[
-      ...link([[38,-118,0],[39,-92,1],[54,-78,3],[76,-61,6],[104,-41,9],[124,-32,11],[157,-28,grade(157)],[203,-25,grade(203)]]),
-      ...link([[17,-67,0],[37,-80,2],[55,-77,3],[72,-62,6],[75,-44,11],[63,-29,16],[37,-16,21],[18,-8,22]]),
-      ...link([[-12,85,0],[4,64,.5],[28,49,2],[55,40,3],[104,45,6],[145,47,7],[166,36,8],[189,3,grade(189)],[215,-17,grade(215)]]),
-      ...link([[3,18,0],[12,34,1],[32,37,2],[56,35,3],[109,34,6],[141,35,7],[154,26,10],[151,10,13],[131,-3,grade(131)],[97,-6,grade(97)]])
+    for(const x of [18,99,306,351])cross(x,0,1,0,15.4);
+    cross(332,28,0,1,7.6);
+    const fork=y=>60-y*.7;
+    for(const y of [-34,33])cross(fork(y),y,-.573,.819,8.4);
+    for(const [a,b] of [[0,17],[105,305],[357,414]]){
+      for(const d of [-10.5,-5.3,-.32,.32,5.3,10.5]){
+        const mid=Math.abs(d)<1;
+        paint(trace([[a,d,.16],[b,d-.33,.16]]),mid?[220,211,184]:white,mid?0:12,4.6,.22,.89);
+      }
+    }
+    for(const [a,b] of [[-124,-37],[41,116]])paint(trace([[fork(a),a,.2],[fork(b),b,.2]]),white,9,4);
+    paint(trace([[332,36,.2],[332,123,.2]]),white,9,4);
+    for(const x of [11,114,171,285,366,404])for(const side of [-1,1]){
+      const y=side*8.25;
+      stroke([x,y,.2],[x+side*6,y,.2],white,.26,1.22,1);
+      for(const s of [-1,1])stroke([x+side*3.7,y+s*1.1,.2],[x+side*6,y,.2],white,.24,1.25,1);
+    }
+    // Uneven returns, stopped cars, shadows and objects near the curb.
+    for(const [cx,cy,a] of [[128,-15,.05],[147,15.6,-.15],[185,-15.2,0],[218,15.4,-.09],[270,-15.6,0],[293,15.5,-.2],[394,-14,0],[246,13,.06],[326,70,1.55],[24,60,2.19]])vehicle([cx,cy],a);
+    for(const [x,y] of [[174,19],[181,20],[144,-20],[153,-19],[237,21],[249,21],[278,-19],[295,-21],[122,20],[198,-18]]){
+      for(let i=0;i<3;i++)verge(x+i*3.2,y+noise()*4,2+random()*4,2+random()*5);
+    }
+    for(const sign of [-1,1])for(let x=6;x<409;x+=2+random()*9){
+      const y=sign*(19+random()*9);
+      if(Math.abs(x-fork(y))<17||sign===1&&Math.abs(x-332)<18)continue;
+      if(random()<.64)verge(x,y,2+random()*4,2+random()*5);
+      if(random()<.16)grove(x,y+sign*4,7+random()*10);
+      if(random()<.1)lamp([x,y,0],0,-sign,1);
+    }
+    for(let y=-114;y<111;y+=5+random()*7)if(Math.abs(y)>31){
+      for(const d of [-1,1]){
+        const x=fork(y)+d*(13+random()*5);
+        verge(x,y,2+random()*2);
+        if(y>0)verge(332+d*(10+random()*3),y);
+        if(random()<.3)grove(x+d*4,y,6+random()*7);
+      }
+    }
+    // Earlier predictions traced from the recorded example. Several tiles
+    // describe the same curb twice, at different lateral offsets.
+    const older=[
+      ['#23d5e8',nw],['#42c7c8',sw],['#34d7bf',trace([[-10,116],[12,82],[46,36],[61,21],[76,17],[111,17.7]])],
+      ['#f3a0c4',trace([[158,-124],[114,-59],[94,-33],[89,-24],[94,-18.3],[104,-17.7]])],
+      ['#71ecb4',trace([[91,-29],[89,-22],[92,-14],[99,-12.3],[124,-12.1]])],
+      ['#37deed',trace([[96,-17.2],[119,-17.1],[156,-17.8]])],
+      ['#b48aff',trace([[127,-11.9],[164,-12.2],[228,-12.6],[306,-12.9]])],
+      ['#6ab2ff',trace([[246,-18.6],[306,-18.9],[380,-18.8],[414,-18.5]])],
+      ['#63b7ff',trace([[96,11.9],[137,11.3],[209,10.7],[247,10.2]])],
+      ['#6889ff',trace([[129,17.3],[172,16.7],[222,16.3]])],
+      ['#ce80ff',trace([[223,15.1],[274,14.9],[311,15],[319,17],[323,22],[324,46],[324,123]])],
+      ['#79deec',east]
     ];
-    for(const [x,y,z] of [[93,44,5.5],[144,47,7],[147,33,8],[93,-49,8],[76,-45,11],[124,-32,11],[63,-29,16]]){
-      for(let d=-1.3;d<=1.4;d+=.36)for(let j=-1;j<=1;j+=2)
-        stroke([x+d,y+1.3*j,0],[x+d,y+1.3*j,z-.3],concrete,.24);
+    paths.push(prior,predicted,older);
+  }else{
+    // Plan coordinates follow the annotated ground view. One connected
+    // footprint wraps around a single opening beneath the bridge approach.
+    const ref=(x,y,z=.52)=>[(x-470)/3,(y-785)/3,z];
+    const route=knots=>trace(knots.map(p=>ref(...p)));
+    const landing=626,axis=x=>841-.112*x;
+    const left=route([[641,-28],[632,64],[612,155],[583,267],[546,408],[515,486],
+      [476,562],[450,618],[437,673],[434,737],[439,806],[442,862],[437,926],
+      [420,987],[388,1074],[349,1155],[307,1260]]);
+    const northeast=route([[703,-28],[696,61],[677,157],[646,268],[619,367],[609,423],
+      [616,466],[634,504],[669,544],[732,598],[788,649],[825,675],[865,692],
+      [929,694],[1015,689],[1142,676]]);
+    const southeast=route([[367,1260],[393,1187],[423,1112],[451,1060],[482,1029],[539,997],
+      [588,959],[620,938],[653,928],[735,928],[817,934],[897,939],[950,941],
+      [974,937],[994,918],[1044,844],[1089,790],[1117,769],[1142,758]]);
+    const inside=route([[landing,axis(landing)-32.8],[656,723],[684,704],[699,677],[699,641],
+      [688,609],[669,585],[637,568],[601,566],[565,578],[538,603],[516,647],[503,692],
+      [498,747],[501,802],[509,851],[523,867],[548,874],[596,875],[649,873],[708,874],
+      [753,878],[790,889],[874,894],[921,894],[946,886],[961,867],[966,843],[961,819],
+      [948,797],[929,783],[903,777],[853,779],[748,790],[landing,axis(landing)+32.8]]);
+    const ground=[left,northeast,southeast,inside];
+    surface([[...left,...southeast,...northeast.slice().reverse()],inside]);
+    ground.forEach(kerb);
+    // All three painted gores sit on the ground. Lane markings stop at
+    // merge openings instead of continuing across the adjoining road.
+    const gore=pts=>{
+      const corners=pts.map(([x,y])=>ref(x,y,.16));
+      scan([corners],.29,(x,y)=>{
+        const light=(x+y+360)%2.7<1.33;
+        grain(x,y,.19,light?white:steel,light ? .97 : .6,1,1);
+      });
+      for(let i=0;i<3;i++)stroke(corners[i],corners[(i+1)%3],white,.26,1,1);
+    };
+    gore([[579,473],[545,553],[614,535]]);
+    gore([[732,652],[714,709],[787,701]]);
+    gore([[975,779],[1063,770],[998,849]]);
+    const lane=(pts,dashed=false,tone=white,br=.83)=>paint(route(pts.map(([x,y])=>[x,y,.2])),tone,dashed?10:0,3.8,.21,br);
+    const divider=[[670,-28],[661,65],[643,155],[614,267],[581,390],[550,478],[511,552],[479,618],[465,681],[464,738],[472,830],[470,898],[451,982],[411,1086],[374,1168],[336,1260]];
+    lane(divider,true,white,.94);
+    lane([[1041,819],[1001,881],[969,910],[947,919],[869,916],[782,913],[728,909]],true,silver,.74);
+    lane([[786,731],[900,720],[1040,703],[1142,693]],true,silver,.9);
+    lane([[1063,741],[1142,732]],true,silver,.9);
+    lane([[landing,axis(landing)],[766,755],[897,741],[1023,727],[1142,714]],false,[229,218,184]);
+    lane([[544,917],[589,914],[658,910],[728,909]],true,silver);
+    lane([[677,562],[725,608],[764,650],[815,686]],true,silver);
+    // Green trajectories continue through the two right turns and along
+    // the northbound through lane. No guide crosses a splitter island.
+    const flow=[
+      route([[385,1183],[428,1079],[459,1007],[482,931],[488,866],[482,798],[480,721],[487,663],[509,599],[548,515],[580,428],[606,337],[641,213],[664,120],[677,33]]),
+      route([[543,569],[565,558],[591,551],[624,551],[662,564],[694,591],[712,622],[717,651],[710,686],[694,709],[670,732],[643,751]]),
+      route([[639,786],[727,777],[810,768],[886,763],[925,767],[960,789],[977,819],[980,849],[969,881],[942,904],[900,915],[816,912],[729,902],[658,900],[580,898],[534,893],[508,881]])
+    ];
+    for(const path of ground){
+      for(let i=6;i<path.length;i+=11+Math.floor(random()*15)){
+        const [x,y]=path[i];
+        if(random()<.72)verge(x+noise()*2,y+noise()*2,.72+random()*1.36,.5+random()*1.4);
+      }
     }
-    for(let i=0;i<124;i++){
-      const x=random()*390-175,y=random()*250-131;
-      if((x< -38||x>95)&&(Math.abs(y+.111*x)>26)&&(x<0||Math.abs(y)>70))
-        grove(x,y,6+random()*11);
+    for(const p of [[523,466],[442,626],[433,792],[421,968],[605,211],[679,989],[923,962],
+      [341,1120],[969,677],[1124,670],[575,852],[667,657],[936,852],[836,880],[563,666],
+      [668,523],[711,562],[1069,835],[1017,906]]){
+      const [x,y]=ref(...p);
+      for(let j=0;j<4;j++)verge(x+noise()*8,y+noise()*6,1.7+random()*2.6,3+random()*4);
     }
-    for(let y=-170;y<143;y+=9.5){
-      if(Math.abs(y)<28)continue;
-      const p=bottom.find(p=>p[1]>=y);
-      grove(p[0]-18-random()*6,y,6+random()*8);
-      if(Math.abs(y)>115)grove(p[0]+20+noise()*5,y,9+random()*5);
+    for(const [x,y] of [[598,690],[644,666],[673,844],[830,843],[894,842],[414,631],[392,938],
+      [753,564],[993,656],[329,1112],[1067,889],[378,929],[664,977],[630,159],[557,304]]){
+      const [u,v]=ref(x,y);
+      for(let j=0;j<3;j++)grove(u+noise()*12,v+noise()*8,6+random()*7);
     }
-    for(let x=-170;x< -29;x+=10){
-      for(const s of [-1,1])grove(x,-.111*x+s*(17+random()*6),5+random()*7);
+    for(const [x,y,a] of [[643,85,1.8],[527,485,2],[454,851,1.5],[399,1092,2],[610,907,0],[776,662,.7],[888,721,-.1],[1036,713,-.1]]){
+      vehicle(ref(x,y),a);
     }
-    paths.push(low,high,joins);
+    for(const [x,y] of [[571,312],[430,681],[426,930],[993,684],[791,936],[720,589],[693,80],[1121,678]]){
+      lamp(ref(x,y,0),1,0,1);
+    }
+    // The yellow two-way segment is the only structure above grade.
+    // It meets the ground footprint at one shared seam, before the forks.
+    const start=-76;
+    const height=x=>14.8*(1-smooth(x,440,landing));
+    const deck=x=>ref(x,axis(x),height(x));
+    const high=bridge(linear(491,t=>deck(mix(start,landing,t))));
+    for(const x of [0,106,214,321,405,535])pier(...deck(x),.111,.994,10.87);
+    const rails=[
+      linear(190,t=>{const x=mix(598,-65,t);return ref(x,axis(x)-15,height(x)+.83)}),
+      linear(190,t=>{const x=mix(-65,602,t);return ref(x,axis(x)+15,height(x)+.83)})
+    ];
+    paths.push(ground,high,flow,rails);
   }
   return {data:new Float32Array(raw),color:new Uint32Array(colors),masks,paths};
 }
@@ -244,17 +389,18 @@ function buildModel(scene){
 function camera(scene,time){
   // [time, target X, target Y, target Z, yaw, elevation, horizontal span]
   const keys=scene?[
-    [0,18,0,9,-.48,.47,323],[3,19,0,9,-.48,.47,323],
-    [8,20,-1,7,0,1.57,333],[9,20,-1,7,0,1.57,333],
-    [15,2,0,11,-.22,.182,224],[18,2,0,11,-.22,.182,224],
-    [23,0,0,13,-.47,.38,204],[27,27,0,13,-.47,.38,236],
-    [34,36,0,9,-.50,.54,360],[36,36,0,9,-.50,.54,360]
+    [0,85,-17,0,-.12,.99,308],[4,85,-17,0,-.12,.99,308],
+    [8,79,-21,0,0,1.54,329],[9,79,-21,0,0,1.54,329],
+    [11,14,-9,5,-.03,1.24,348],[15.8,1,0,8,-.195,.206,222],[18,1,0,8,-.195,.206,222],
+    [21,-7,0,10,-.36,.51,208],[24.5,-7,0,10,-.36,.51,208],
+    [27,12,-3,8,-.34,.53,255],[33,38,-6,5,-.35,.65,413],[36,38,-6,5,-.35,.65,413]
   ]:[
-    [0,191,-1,1,-.39,.76,441],[3,191,-1,1,-.39,.76,441],
-    [8,138,0,1,-.27,.91,324],[9,138,0,1,-.27,.91,324],
-    [14,224,0,1,-.13,1.07,268],[18,224,0,1,-.13,1.07,268],
-    [23,277,4,1,-.21,.93,253],[27,324,14,1,-.24,.80,238],
-    [30,309,11,1,-.24,.80,270],[35,204,0,1,-.37,.76,452],[36,204,0,1,-.37,.76,452]
+    [0,193,-1,1,-.29,.81,430],[2,193,-1,1,-.29,.81,430],
+    [6.6,191,1,1,-.09,1.13,226],[9,191,1,1,-.09,1.13,226],
+    [13,208,0,1,-.055,1.32,341],[18,208,0,1,-.055,1.32,341],
+    [21.5,224,0,1,-.13,1.11,276],[23.5,224,0,1,-.13,1.11,276],
+    [27,284,4,1,-.21,.93,263],[29,312,10,1,-.23,.85,258],
+    [33,205,0,1,-.26,.81,432],[36,205,0,1,-.26,.81,432]
   ];
   const j=keys.findIndex(a=>a[0]>=time), b=keys[Math.max(1,j)],a=keys[Math.max(0,j-1)];
   return a.slice(1).map((v,k)=>mix(v,b[k+1],smooth(time,a[0],b[0])));
@@ -263,14 +409,17 @@ const models=[];
 function renderer(canvas,scene,offline=false){
   const ctx=canvas.getContext('2d',{alpha:false});
   const {data,color,masks,paths}=models[scene]||(models[scene]=buildModel(scene));
-  let frame,pixels,depth,back;
+  let frame,pixels,depth,back,deckMask;
   return (time,settings={})=>{
     const w=canvas.width,h=canvas.height;
     if(!w||!h)return;
     const [ox,oy,oz,yaw,alt,span]=settings.pose||camera(scene,time);
-    const scale=Math.min(w,h*(scene?2.32:2.36))/span;
+    const scale=Math.min(w,h*(scene?2.32-.63*(1-smooth(time,8.7,12.4)):2.36))/span;
     const unit=offline?w/935:Math.max(.8,Math.min(1.62,w/500)*settings.dpr**.53);
-    const mode=settings.mode||0; // 0 both, 1 deck, 2 underneath
+    const auto=settings.mode==null||settings.mode===-1;
+    const mode=auto?(scene&&time<9?2:0):settings.mode;
+    const reveal=scene&&auto?smooth(time,9,11.45):1;
+    const leading=-182+234*reveal;
     const ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(alt),sb=Math.sin(alt);
     const ax=scale*ca,bx=-scale*sa,ay=scale*sa*sb,by=scale*ca*sb,cy=-scale*cb;
     const cx=w*.5-ox*ax-oy*bx, center=h*.5-ox*ay-oy*by-oz*cy;
@@ -278,6 +427,7 @@ function renderer(canvas,scene,offline=false){
     if(!frame||frame.width!==w||frame.height!==h){
       frame=ctx.createImageData(w,h);pixels=new Uint32Array(frame.data.buffer);
       back=new Uint32Array(pixels.length);depth=new Float32Array(pixels.length);
+      if(scene)deckMask=new Uint8Array(pixels.length);
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
         const g=Math.max(0,1-Math.hypot((x/w-.52)*1.38,(y/h-.44)*1.4));
         back[y*w+x]=0xff000000|((30+28*g)<<16)|((16+21*g)<<8)|(6+8*g);
@@ -287,7 +437,9 @@ function renderer(canvas,scene,offline=false){
     // Deck depth pre-pass. A continuous surface occludes the lower roadway
     // even through gaps in the sample cloud. In a side view it leaves headroom.
     if(scene&&mode!==2){
+      deckMask.fill(0);
       for(const quad of masks){
+        if(quad[0][0]>leading)break;
         const a=project(quad[0]),b=project(quad[1]),c=project(quad[3]);
         const ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1];
         const det=ux*vy-vx*uy;
@@ -302,6 +454,7 @@ function renderer(canvas,scene,offline=false){
             const i=y*w+x;
             depth[i]=Math.max(depth[i],Z+s*(b[2]-a[2])-1.2);
             pixels[i]=0xff372617;
+            deckMask[i]=1;
           }
         }
       }
@@ -319,7 +472,7 @@ function renderer(canvas,scene,offline=false){
     const tmpA=sa*cb,tmpB=ca*cb;
     for(let i=0,n=0;i<data.length;i+=5,n++){
       const group=data[i+4];
-      if(mode===1&&group!==2||mode===2&&group!==1)continue;
+      if(mode===1&&group!==2||mode===2&&group===2||group===2&&data[i]>leading)continue;
       const X=data[i],Y=data[i+1],Z=data[i+2];
       const x=cx+X*ax+Y*bx,y=center+X*ay+Y*by+Z*cy;
       if(x<3||y<3||x>=w-4||y>=h-4)continue;
@@ -343,8 +496,8 @@ function renderer(canvas,scene,offline=false){
       ctx.save();
       ctx.beginPath();let start=true;
       for(const p of points){
-        const [x,y,z]=project(p);
-        if(occluded&&depth[Math.floor(y)*w+Math.floor(x)]>z+4){start=true;continue}
+        const [x,y]=project(p);
+        if(occluded&&x>=0&&x<w&&y>=0&&y<h&&deckMask[Math.floor(y)*w+Math.floor(x)]){start=true;continue}
         if(start){ctx.moveTo(x,y);start=false}else ctx.lineTo(x,y);
       }
       ctx.globalAlpha=alpha;
@@ -390,48 +543,109 @@ function renderer(canvas,scene,offline=false){
     const en=settings.en,labels=settings.labels!==false;
     if(settings.trace!==false){
       if(!scene){
-        const [prior,predicted]=paths;
-        const alpha=smooth(time,6,9)*(1-smooth(time,30,33));
-        tile([[202,-106,1],[414,-106,1],[414,106,1],[202,106,1]],alpha);
-        prior.forEach(p=>line(p,mint,1.86));
-        const progress=smooth(time,18,26.6);
-        predicted.forEach((p,i)=>{
-          const t=i===2?clamp((progress-.69)/.31):progress;
-          const sub=p.slice(0,Math.ceil(p.length*t));
-          if(sub.length){
-            line(sub,blue,2.12);
-            if(time>28)line(sub,mint,2.12,smooth(time,28,30));
-            if(t>0&&t<1)pin(sub.at(-1),2.8,blue);
+        const [prior,predicted,older]=paths;
+        if(time<9){
+          // No inference overlays until the missing returns have been seen.
+          if(labels){
+            const k=smooth(time,.25,1.6)*(1-smooth(time,8.4,9));
+            const focus=(x,y,a,b)=>{
+              const ring=linear(80,u=>[x+a*Math.cos(tau*u),y+b*Math.sin(tau*u),.65]);
+              line(ring,gold,1.15,k*.86,true);
+            };
+            focus(168,-17,34,7.4);focus(226,16.4,32,6.6);
+            if(k>.55)tag([167,-24,.6],en?'Sparse returns':'路缘缺失',gold,1.5,-3.25);
           }
-        });
-        if(time<33){
-          for(const s of [-1,1])pin([202,s*17,1.35],4.15+.42*Math.sin(time*2.6));
-          if(labels&&time<21)tag([202,-17,1.35],en?(time<9?'Tile edge':'Point prompts'):(time<9?'图块交界':'交点提示'),gold,1.85,-4.0);
+        }else if(time<18){
+          const fade=1-smooth(time,17.4,18);
+          older.forEach(([color,p],i)=>{
+            const k=smooth(time,9+.08*i,9.8+.08*i);
+            line(p.slice(0,Math.ceil(p.length*k)),color,1.95,fade);
+          });
+          if(labels&&time>10.9&&time<17.5){
+            tag([144,-13,1],en?'Duplicate edges':'重复预测','#cb9bff',1.5,-4.25);
+            tag([231,10.4,1],en?'Offset':'边界错位','#86c9ff',2.1,4.1);
+          }
+        }else{
+          tile([[202,-106,1],[414,-106,1],[414,106,1],[202,106,1]],smooth(time,18,19)*(1-smooth(time,28,30.2)));
+          prior.forEach(p=>line(p,mint,1.92,smooth(time,18,18.8)));
+          const progress=smooth(time,21.4,27.9);
+          predicted.forEach((p,i)=>{
+            const t=i===2?clamp((progress-.65)/.35):progress;
+            const sub=p.slice(0,Math.ceil(p.length*t));
+            if(sub.length){
+              line(sub,blue,2.02);
+              if(time>28)line(sub,mint,2.02,smooth(time,28,30));
+              if(t>0&&t<1)pin(sub.at(-1),2.6,blue);
+            }
+          });
+          if(time>18.8&&time<29.3){
+            for(const s of [-1,1])pin([202,s*17,.52],4+.4*Math.sin(time*2.6));
+            if(labels&&time<24.8)tag([202,-17,.52],en?'Point prompts':'交点提示',gold,1.8,-3.9);
+          }
+          if(labels&&time>=25&&time<30.5)tag([324,38,.52],time<28?(en?'Prediction':'生成边界'):(en?'Accepted':'通过校验'),time<28?blue:mint,-2.6,2.8);
+          if(labels&&time>=31)tag([202,-17,.52],en?'Aligned':'跨图接续',mint,1.4,-3.75);
         }
-        if(labels&&time>=23&&time<32)tag([324,41,1.35],time<28?(en?'Prediction':'生成边界'):(en?'Accepted':'通过校验'),time<28?blue:mint,-2.6,2.7);
       }else{
-        const [low,high,joins]=paths;
-        const showPrompts=time>=18&&time<27;
-        if(mode!==1){
-          low.forEach(p=>line(p,blue,2,1,false,mode===0));
-          if(mode===0)joins.forEach(p=>line(p,'#8dacc9',1,.72,false,true));
+        const [ground,high,flow,rails]=paths;
+        const both=mode===0;
+        const prompts=time>=18&&time<27&&both;
+        // Arrows follow lane tangents in the actual road plane. Space them
+        // by arclength and omit any hidden by the deck in the current view.
+        const arrowsAt=[];
+        function arrows(path,tint,gap,ratio=1){
+          let d=0,next=gap*(.08+(time*.113)%1);
+          for(let i=1;i<path.length;i++){
+            const p=path[i],q=path[i-1];
+            d+=Math.hypot(p[0]-q[0],p[1]-q[1]);
+            if(d<next)continue;
+            next+=gap;
+            const [x,y]=project(p);
+            if(x<0||x>w||y<0||y>h)continue;
+            const size=unit*ratio*(offline?1.16:.82);
+            if(both&&tint!==gold&&p[0]<55&&Math.abs(p[1]+p[0]*.112)<19)continue;
+            if(both&&tint!==gold){
+              const r=Math.ceil(size*10),idx=Math.floor(y)*w+Math.floor(x);
+              if(deckMask[idx]||deckMask[idx+w*r]||deckMask[idx-w*r])continue;
+            }
+            if(arrowsAt.some(a=>Math.hypot(x-a[0],y-a[1])<size*21))continue;
+            arrowsAt.push([x,y]);
+            const [u,v]=project(path[Math.max(0,i-6)]);
+            ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(y-v,x-u));
+            const r=Math.min(1,scale*gap/(size*28));
+            ctx.scale(size*r,size*r);ctx.fillStyle=tint;ctx.strokeStyle='#021321d4';ctx.lineWidth=.95;
+            ctx.beginPath();ctx.moveTo(9,0);ctx.lineTo(1,-4.1);ctx.lineTo(2,-1.42);
+            ctx.lineTo(-9,-1.24);ctx.lineTo(-9,1.24);ctx.lineTo(2,1.42);ctx.lineTo(1,4.1);
+            ctx.closePath();ctx.stroke();ctx.fill();ctx.restore();
+          }
         }
-        const seam=296;
+        if(mode!==1){
+          ground.forEach(p=>line(p,blue,1.62,both ? .96 : .78,false,both));
+          if(!prompts&&(mode===2||time<13.5||time>30))
+            flow.forEach((p,i)=>arrows(p,'#5cf39c',i===1?24:33));
+        }
         if(mode!==2){
+          const seam=306,stop=Math.round(mix(seam,high[0].length-1,smooth(time,19.6,26)));
+          const extent=both&&time>=9&&time<11.5?Math.round(reveal*high[0].length):high[0].length;
           for(const p of high){
-            if(!showPrompts)line(p,mint,2.1);
+            if(!prompts)line(p.slice(0,extent),gold,2.05);
             else{
-              line(p,mint,1.06,.6,true);
-              const stop=Math.round(mix(seam,p.length-1,smooth(time,19,26.25)));
-              line(p.slice(0,stop+1),mint,2.1);
-              pin(p[seam],4.05+.36*Math.sin(time*2.6));
+              line(p,gold,1.05,.56,true);
+              line(p.slice(0,stop+1),gold,2.18);
+              pin(p[seam],4+.36*Math.sin(time*2.6),'#fff');
             }
           }
-          if(showPrompts)line(high.map(p=>p[seam]),gold,1.1,.95,true);
+          if(prompts)line(high.map(p=>p[seam]),'#fff',1.1,.97,true);
+          if(mode===1||both&&!prompts&&time>=11.5&&(time<14.3||time>29.5))
+            rails.forEach(p=>arrows(p,gold,36,.97));
         }
         if(labels){
-          if(mode!==2)tag(high[1][445],en?'Upper deck':'上层桥面',mint,1.6,-3.25);
-          if(mode!==1)tag(low[0].find(p=>p[1]>=38),en?'Lower road':'下层道路',blue,4.55,3.05);
+          if(mode===2)tag([2,1,1],en?'Ground traffic':'地面车流','#5cf39c',-2.4,-2.85);
+          if(mode===1)tag(high[1][303],en?'Two-way deck':'双向高架',gold,1.75,-3.4);
+          if(both&&reveal>.6){
+            if(prompts)tag(high[1][306],en?'Same level':'同层交点','#fff',1.85,-3.5);
+            else tag(high[1][337],en?'Elevated span':'双向高架',gold,-1.65,-3.6);
+            tag([3,25,1],en?'Ground road':'地面道路',blue,-4.5,2.96);
+          }
         }
       }
     }
@@ -450,12 +664,12 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   const holder=q('#cloud'),shell=q('#cloud-shell'),canvas=q('#cloud-map');
   const dialog=q('#cloud-dialog'),viewer=q('#viewer'),enlarge=q('#cloud-enlarge');
   const play=q('#cloud-play'),range=q('#cloud-range'),speed=q('#cloud-speed');
-  const layers=q('.cloud-layers'),trace=q('#cloud-trace');
+  const layers=q('.cloud-layers:not(.cloud-compare)'),trace=q('#cloud-trace'),compare=buttons('[data-result]');
   const scenes=buttons('[data-scene]'),angles=buttons('[data-angle]'),levels=buttons('[data-layer]');
   const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches;
   let scene=+(location.hash==='#overpass'),time=0,playing=!reduced,en=false;
   let visible=false,drawId=0,last=0,rendered=-1,dpr=1,rate=1;
-  let pose=null,mode=0,view='orbit',show=true;
+  let pose=null,mode=-1,view='orbit',show=true;
   const t=(zh,eng)=>en?eng:zh;
   const step=()=>Math.min(3,Math.floor(time/9));
   const clock=n=>'00:'+String(Math.floor(n)).padStart(2,'0');
@@ -463,15 +677,18 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   const set=(el,value)=>{if(el.textContent!==value)el.textContent=value};
   const paint=[];
   const views=[
-    ['查看点云输入','隐藏预测边界，观察路面标线和路缘在点云中的形状。打开「边界线」即可对照预测结果。','Inspect the input','Study the markings and curbs in the point cloud. Turn on Contours to compare the predictions.'],
-    ['上层 · 直行桥面','桥面的两条边界贯穿交叉区域。下方的弯道不能为这条序列提供交点提示。','Upper deck','The two bridge contours continue across the span. The curved road below cannot supply prompts for this sequence.'],
-    ['下层 · 桥下弯道','移开桥面后，可以看到弯道从交叉区域连续穿过。它的边界在这一层独立生成。','Lower road','With the deck hidden, the curve runs continuously through the crossing. Its contours are traced independently.']
+    ['查看点云输入','隐藏预测边界，观察路面标线和路缘在点云中的形状。打开「标注」即可对照预测结果。','Inspect the input','Study the markings and curbs in the point cloud. Turn on Overlays to compare the predictions.'],
+    ['高架 · 双向通行','桥面的两条边界贯穿交叉区域。下方的弯道不能为这条序列提供交点提示。','Upper deck','The two bridge contours continue across the span. The curved road below cannot supply prompts for this sequence.'],
+    ['地面 · 两处回转弯','沿绿箭头观察车行方向。右侧两个回转弯、纵向主路与高架落地点以东的道路都在同一层。','Ground · Return bends','Green arrows show traffic. Both bends, the vertical road and the eastern approach are all at ground level.']
   ];
   function draw(){
     const idx=step();
-    const key=idx+4*mode+(show?0:12);
+    const key=idx+4*(mode+1)+(show?0:16);
+    const selected=mode===-1?(idx===0?2:0):mode;
     if(key!==rendered){
-      const [zh,note,eng,detail]=!show?views[0]:mode?views[mode]:copy[scene][idx];
+      const [zh,note,eng,detail]=!show?views[0]:mode>0?views[mode]:copy[scene][idx];
+      levels.forEach(b=>press(b,+b.dataset.layer===selected));
+      compare.forEach((b,i)=>press(b,show&&i===(idx===0?0:idx===1?1:2)));
       set(q('.cloud-title h3'),t(zh,eng));
       set(q('.cloud-reading p'),t(note,detail));
       set(q('#cloud-step'),(idx+1)+' / 4');
@@ -503,7 +720,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
     cancelAnimationFrame(drawId);last=0;
     layers.hidden=!scene;
     scenes.forEach((b,i)=>press(b,i===scene));
-    levels.forEach((b,i)=>press(b,i===mode));
+    q('.cloud-compare').hidden=!!scene;
     angles.forEach(b=>press(b,b.dataset.angle===view));
     press(trace,show);
     const label=playing?t('暂停三维演示','Pause 3D demo'):time>=36?t('重新播放三维演示','Replay 3D demo'):t('播放三维演示','Play 3D demo');
@@ -524,7 +741,7 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
     }
   }
   function reset(){
-    pose=null;view='orbit';mode=0;show=true;
+    pose=null;view='orbit';mode=-1;show=true;
   }
   function select(i){
     scene=i;time=0;rendered=-1;playing=!reduced;
@@ -553,15 +770,35 @@ if(typeof window!=='undefined')window.CloudDemo.mount=function(openMedia){
   }
   angles.forEach(b=>b.onclick=()=>{
     const v=b.dataset.angle;
-    if(scene&&v==='plan')time=8;
-    if(scene&&v==='side')time=16;
+    if(scene&&v==='plan'&&mode===-1&&time<9){time=8;mode=2}
+    if(scene&&v==='side'){time=16;mode=0;show=true}
     pose=camera(scene,time);playing=false;view=v;
     if(v==='side')pose=scene?camera(1,16):[202,0,3,-.23,.24,385];
-    if(v==='plan')pose=scene?[22,0,6,0,Math.PI/2,395]:[204,0,0,0,Math.PI/2,454];
-    if(v==='orbit'){if(scene)time=0;pose=camera(scene,0)}
+    if(v==='plan'){
+      pose=scene?[35,-17,6,0,Math.PI/2,405]:[204,0,0,0,Math.PI/2,454];
+      if(scene&&mode===2)pose=[79,-21,0,0,Math.PI/2,336];
+      if(scene&&mode===1)pose=[-64,0,4,0,Math.PI/2,290];
+    }
+    if(v==='orbit'){
+      pose=camera(scene,scene&&mode!==2&&time>=9?35:0);
+      if(scene&&mode===1)pose=[-64,0,5,-.31,.59,282];
+    }
     sync();
   });
-  levels.forEach((b,i)=>b.onclick=()=>{playing=false;mode=i;sync()});
+  levels.forEach(b=>b.onclick=()=>{
+    playing=false;mode=+b.dataset.layer;show=true;
+    if(mode!==2&&time<11.5)time=34;
+    if(view==='plan')pose=[35,-17,6,0,Math.PI/2,405];
+    else if(view==='side')pose=camera(1,16);
+    else if(mode===1)pose=[-64,0,5,-.31,.59,282];
+    else pose=camera(1,mode===2?0:34);
+    sync();
+  });
+  compare.forEach((b,i)=>b.onclick=()=>{
+    // Compare precisely the same area, even after a manual orbit or zoom.
+    if(!pose)pose=[209,0,1,-.055,1.32,361];
+    time=[6,15,35][i];playing=false;show=true;mode=-1;sync();
+  });
   trace.onclick=()=>{playing=false;show=!show;sync()};
   q('#cloud-home').onclick=()=>{reset();sync()};
   q('#cloud-in').onclick=()=>zoom(.8);
